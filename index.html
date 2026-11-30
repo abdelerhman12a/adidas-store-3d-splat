@@ -485,23 +485,12 @@
     }
 
     function resetCamera() {
-      try {
-        if (viewer && viewer.splatMesh) {
-          const box = new THREE.Box3().setFromObject(viewer.splatMesh);
-          const center = box.getCenter(new THREE.Vector3());
-          const size = box.getSize(new THREE.Vector3());
-          const dist = Math.max(size.x, size.y, size.z) * 0.75;
-          camState.pos.set(center.x, center.y + size.y * 0.08, center.z + dist);
-          camState.posTo.copy(camState.pos);
-          camState.yaw = camState.yawTo = 0;
-          camState.pitch = camState.pitchTo = 0;
-          return;
-        }
-      } catch (e) { console.warn('frame reset fallback', e); }
-      camState.pos.set(0, 0.2, 2.6);
-      camState.posTo.set(0, 0.2, 2.6);
-      camState.yaw = camState.yawTo = 0;
-      camState.pitch = camState.pitchTo = 0;
+      const q = new URLSearchParams(location.search);
+      const num = (k, d) => q.has(k) ? parseFloat(q.get(k)) : d;
+      camState.pos.set(num('px', 1.2), num('py', -0.4), num('pz', 0.6));
+      camState.posTo.copy(camState.pos);
+      camState.yaw = camState.yawTo = num('yaw', 0);
+      camState.pitch = camState.pitchTo = num('pitch', 0);
     }
 
     /* ─── Smooth Animation & Hotspot Projection Loop ─── */
