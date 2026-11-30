@@ -746,7 +746,7 @@ async function main() {
     const url = new URL(
         // "nike.splat",
         // location.href,
-        params.get("url") || "scene.splat",
+        params.get("url") || "https://abdelerhman12a.github.io/adidas-store-3d-splat/4-scene.splat",
         "https://huggingface.co/cakewalk/splat-data/resolve/main/",
     );
     const req = await fetch(url, {
@@ -759,7 +759,7 @@ async function main() {
 
     const rowLength = 3 * 4 + 3 * 4 + 4 + 4;
     const reader = req.body.getReader();
-    let splatData = new Uint8Array(req.headers.get("content-length"));
+    let splatData = new Uint8Array(parseInt(req.headers.get("content-length")) || 20000000);
 
     const downsample =
         splatData.length / rowLength > 500000 ? 1 : 1 / devicePixelRatio;
@@ -1452,6 +1452,11 @@ async function main() {
         const { done, value } = await reader.read();
         if (done || stopLoading) break;
 
+        if (bytesRead + value.length > splatData.length) {
+            const bigger = new Uint8Array((bytesRead + value.length) * 2);
+            bigger.set(splatData.subarray(0, bytesRead));
+            splatData = bigger;
+        }
         splatData.set(value, bytesRead);
         bytesRead += value.length;
 
