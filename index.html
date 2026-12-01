@@ -345,6 +345,7 @@
   <!-- Bottom Orientation & Camera Helper Bar (Crucial for .splat files!) -->
   <div class="hint" id="hint">WASD / Arrows to walk · Q/E up/down · Drag to look 360° · Scroll to move forward</div>
   <nav class="bottom-bar" aria-label="Scene orientation controls">
+    <button type="button" id="btn-walk" title="Play or pause the guided walk along the original camera path">&#9654; Walk</button>
     <button type="button" id="btn-flip" title="Fix upside-down Polycam/Luma scans">Flip Upside-Down</button>
     <button type="button" id="btn-rot90" title="Rotate scene 90° around X axis">Rotate 90°</button>
     <button type="button" id="btn-reset" title="Return to starting viewpoint">Reset View</button>
@@ -493,6 +494,57 @@
       camState.pitch = camState.pitchTo = num('pitch', 0);
     }
 
+
+    /* ─── Guided walk along the original (COLMAP) camera path ─── */
+    const walk = { data: null, playing: false, t: 0, rate: 10, offYaw: 0, offPitch: 0,
+                   yaw: [], pitch: [], baseFov: 58 };
+    const walkBtn = document.getElementById('btn-walk');
+    const setWalkBtn = () => { walkBtn.innerHTML = walk.playing ? '&#10074;&#10074; Pause' : '&#9654; Walk'; };
+    function walkPause() { if (walk.playing) { walk.playing = false; setWalkBtn(); } }
+    function walkPlay() {
+      if (!walk.data) return;
+      walk.playing = true; setWalkBtn();
+      camera.fov = walk.data.fovy_deg; camera.updateProjectionMatrix();
+    }
+    fetch('1-poses.json').then(r => r.json()).then(d => {
+      walk.data = d;
+      let prev = 0;
+      for (let i = 0; i < d.n; i++) {
+        const f = d.fwd[i];
+        let y = Math.atan2(f[0], -f[2]);
+        while (y - prev > Math.PI) y -= 2 * Math.PI;
+        while (y - prev < -Math.PI) y += 2 * Math.PI;
+        prev = y; walk.yaw.push(y); walk.pitch.push(Math.asin(Math.max(-1, Math.min(1, f[1]))));
+      }
+      const q = new URLSearchParams(location.search);
+      if (q.has('t')) walk.t = clamp(parseFloat(q.get('t')), 0, 1) * (d.n - 1);
+      const tryStart = () => {
+        if (!sceneLoaded) return setTimeout(tryStart, 300);
+        if (q.get('walk') === '0') { walk.playing = false; setWalkBtn(); return; }
+        walkPlay();
+        if (q.get('pause') === '1') setTimeout(walkPause, 400);
+      };
+      tryStart();
+    }).catch(() => {});
+    walkBtn.addEventListener('click', () => { walk.playing ? walkPause() : walkPlay(); });
+    function walkApply(dt) {
+      const d = walk.data, n = d.n;
+      if (walk.playing) { walk.t += dt * walk.rate; if (walk.t >= n - 1) walk.t = 0; }
+      const i = Math.min(n - 2, Math.floor(walk.t)), f = walk.t - i;
+      const L = (a, b) => a + (b - a) * f;
+      const p0 = d.pos[i], p1 = d.pos[i + 1], u0 = d.up[i], u1 = d.up[i + 1];
+      const pathYaw = L(walk.yaw[i], walk.yaw[i + 1]), pathPitch = L(walk.pitch[i], walk.pitch[i + 1]);
+      if (drag) {
+        walk.offYaw = camState.yawTo - pathYaw;
+        walk.offPitch = camState.pitchTo - pathPitch;
+      }
+      camState.pos.set(L(p0[0], p1[0]), L(p0[1], p1[1]), L(p0[2], p1[2]));
+      camState.posTo.copy(camState.pos);
+      camState.yawTo = camState.yaw = pathYaw + walk.offYaw;
+      camState.pitchTo = camState.pitch = clamp(pathPitch + walk.offPitch, -1.4, 1.4);
+      camera.up.set(L(u0[0], u1[0]), L(u0[1], u1[1]), L(u0[2], u1[2])).normalize();
+    }
+
     /* ─── Smooth Animation & Hotspot Projection Loop ─── */
     let lastTime = performance.now();
     const projVec = new THREE.Vector3();
@@ -507,6 +559,7 @@
         const moveX = (keys.d ? 1 : 0) - (keys.a ? 1 : 0);
         const moveY = (keys.e ? 1 : 0) - (keys.q ? 1 : 0);
 
+        if ((moveZ || moveX || moveY) && walk.playing) { walkPause(); camera.up.set(0, 1, 0); camera.fov = walk.baseFov; camera.updateProjectionMatrix(); }
         if (moveZ || moveX || moveY) {
           const step = camState.speed * dt;
           const fx = Math.sin(camState.yaw), fz = -Math.cos(camState.yaw);
@@ -520,6 +573,7 @@
         camState.pos.lerp(camState.posTo, k);
         camState.yaw += (camState.yawTo - camState.yaw) * k;
         camState.pitch += (camState.pitchTo - camState.pitch) * k;
+        if (walk.data && walk.playing) walkApply(dt);
 
         camera.position.copy(camState.pos);
         const lookX = camState.pos.x + Math.sin(camState.yaw) * Math.cos(camState.pitch);
@@ -580,6 +634,7 @@
     viewport.addEventListener('wheel', (e) => {
       if (!sceneLoaded) return;
       e.preventDefault();
+      if (walk.playing) { walkPause(); camera.up.set(0, 1, 0); camera.fov = walk.baseFov; camera.updateProjectionMatrix(); }
       const delta = -Math.sign(e.deltaY) * 0.45 * (camState.speed / 2.2);
       const fx = Math.sin(camState.yaw) * Math.cos(camState.pitch);
       const fy = Math.sin(camState.pitch);
@@ -799,7 +854,7 @@
       applySceneOrientation();
       toast(`Rotated X by ${camState.rotXStep * 90}°`);
     });
-    document.getElementById('btn-reset').addEventListener('click', () => { resetCamera(); toast('Camera reset'); });
+    document.getElementById('btn-reset').addEventListener('click', () => { walkPause(); camera.up.set(0, 1, 0); camera.fov = walk.baseFov; camera.updateProjectionMatrix(); walk.offYaw = walk.offPitch = 0; walk.t = 0; resetCamera(); toast('Camera reset'); });
     document.getElementById('btn-speed').addEventListener('click', (e) => {
       if (camState.speed === 2.2) { camState.speed = 4.8; e.target.textContent = 'Speed: Fast'; }
       else if (camState.speed === 4.8) { camState.speed = 1.0; e.target.textContent = 'Speed: Slow'; }
