@@ -1,0 +1,911 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Vitrine — Real 3D Splat Store Studio</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Archivo:ital,wght@1,800;1,900&display=swap">
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "@mkkellogg/gaussian-splats-3d": "https://cdn.jsdelivr.net/npm/@mkkellogg/gaussian-splats-3d@0.4.7/build/gaussian-splats-3d.module.js"
+      }
+    }
+  </script>
+
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+      background: #141312; color: #f5f2ec; font-family: 'Inter', system-ui, sans-serif;
+      -webkit-font-smoothing: antialiased; user-select: none;
+    }
+
+    /* Fullscreen WebGL viewport */
+    #viewport { position: fixed; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+    #viewport.is-drag { cursor: grabbing; }
+    #viewport.is-place { cursor: crosshair; }
+
+    /* Empty-state welcome / drop card */
+    .welcome {
+      position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 20px;
+      background: radial-gradient(circle at 50% 35%, #262320 0%, #121110 100%);
+      transition: opacity 0.45s, visibility 0.45s;
+    }
+    .welcome.is-hidden { opacity: 0; visibility: hidden; pointer-events: none; }
+    .welcome-card {
+      width: min(500px, 100%); padding: 34px 28px; border-radius: 24px; text-align: center;
+      background: rgba(255, 255, 255, 0.05); border: 1.5px dashed rgba(255, 255, 255, 0.22);
+      -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px);
+      box-shadow: 0 28px 80px rgba(0, 0, 0, 0.45);
+    }
+    .welcome-logo { font: italic 900 22px/1 'Archivo', sans-serif; letter-spacing: -0.02em; text-transform: uppercase; color: #f6efe2; }
+    .welcome-sub { font-size: 10px; letter-spacing: 0.28em; text-transform: uppercase; opacity: 0.55; margin: 6px 0 22px; }
+    .welcome-card h1 { margin: 0 0 10px; font-size: 20px; font-weight: 600; color: #fff; }
+    .welcome-card p { margin: 0 0 22px; font-size: 13.5px; line-height: 1.55; color: rgba(255,255,255,0.68); }
+    .btn-primary {
+      display: inline-flex; align-items: center; justify-content: center; gap: 9px;
+      height: 46px; padding: 0 24px; border: 0; border-radius: 999px;
+      background: #f5efe4; color: #111; font: 600 13.5px 'Inter', sans-serif; cursor: pointer;
+      transition: transform 0.15s, background 0.2s;
+    }
+    .btn-primary:hover { background: #fff; transform: translateY(-1px); }
+    .welcome-formats { margin-top: 16px; font-size: 11.5px; color: rgba(255,255,255,0.45); }
+
+    /* Loading indicator */
+    .loader {
+      position: fixed; inset: 0; z-index: 25; display: none; place-items: center;
+      background: rgba(16, 15, 14, 0.78); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+    }
+    .loader.is-on { display: grid; }
+    .loader-box { text-align: center; display: grid; gap: 12px; place-items: center; }
+    .spinner {
+      width: 38px; height: 38px; border-radius: 50%;
+      border: 3px solid rgba(255,255,255,0.16); border-top-color: #f5efe4;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .loader-text { font-size: 13px; letter-spacing: 0.04em; color: rgba(255,255,255,0.85); }
+
+    /* Top bar controls */
+    .topbar {
+      position: fixed; top: 14px; left: 14px; right: 14px; z-index: 15;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; pointer-events: none;
+    }
+    .bar-group { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; pointer-events: auto; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 7px; height: 38px; padding: 0 13px;
+      border: 0; border-radius: 999px; background: rgba(255, 255, 255, 0.88); color: #111;
+      -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.24); font: 500 12.5px 'Inter', sans-serif;
+      cursor: pointer; transition: background 0.18s, transform 0.12s;
+    }
+    .pill:hover { background: #fff; }
+    .pill.is-on { background: #111; color: #fff; }
+    .pill.is-accent { background: #2f9e4f; color: #fff; }
+    .badge {
+      display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px;
+      border-radius: 999px; background: #111; color: #fff; font-size: 11px; font-weight: 600;
+    }
+
+    /* Brand center masthead */
+    .mast {
+      position: fixed; top: 16px; left: 50%; transform: translateX(-50%); z-index: 12;
+      text-align: center; pointer-events: none; text-shadow: 0 2px 14px rgba(0,0,0,0.65);
+    }
+    .mast b { display: block; font: italic 900 18px/1 'Archivo', sans-serif; letter-spacing: -0.02em; text-transform: uppercase; color: #fff; }
+    .mast span { display: block; margin-top: 3px; font-size: 8.5px; letter-spacing: 0.3em; text-transform: uppercase; opacity: 0.72; color: #fff; }
+    @media (max-width: 900px) { .mast { display: none; } }
+
+    /* Bottom controls & hint */
+    .bottom-bar {
+      position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 15;
+      display: flex; align-items: center; gap: 4px; padding: 4px; max-width: calc(100% - 24px);
+      overflow-x: auto; scrollbar-width: none;
+      background: rgba(255, 255, 255, 0.86); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px);
+      border-radius: 999px; box-shadow: 0 12px 34px rgba(0, 0, 0, 0.3);
+    }
+    .bottom-bar::-webkit-scrollbar { display: none; }
+    .bottom-bar button {
+      flex: none; padding: 8px 14px; border: 0; border-radius: 999px; background: none;
+      color: rgba(17,17,17,0.7); font: 500 12.5px 'Inter', sans-serif; cursor: pointer; white-space: nowrap;
+    }
+    .bottom-bar button:hover { color: #111; }
+    .bottom-bar button.is-on { background: #111; color: #fff; }
+
+    .hint {
+      position: fixed; left: 0; right: 0; bottom: 70px; z-index: 12; text-align: center;
+      font-size: 11.5px; letter-spacing: 0.04em; color: rgba(255,255,255,0.88);
+      text-shadow: 0 1px 10px rgba(0,0,0,0.8); pointer-events: none; padding: 0 16px;
+    }
+
+    /* 3D Projected Hotspot Pins */
+    #hotspots-layer { position: fixed; inset: 0; z-index: 10; pointer-events: none; overflow: hidden; }
+    .pin {
+      position: absolute; left: 0; top: 0; transform: translate(-50%, -50%);
+      pointer-events: auto; cursor: pointer; display: flex; align-items: center; gap: 7px;
+      padding: 5px 11px 5px 7px; border-radius: 999px; border: 1.5px solid rgba(255,255,255,0.9);
+      background: rgba(18, 18, 18, 0.78); color: #fff;
+      -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+      box-shadow: 0 8px 24px rgba(0,0,0,0.38); font-size: 12px; font-weight: 500;
+      transition: transform 0.18s, background 0.18s; white-space: nowrap;
+    }
+    .pin:hover { background: #111; transform: translate(-50%, -50%) scale(1.07); }
+    .pin-dot {
+      width: 11px; height: 11px; border-radius: 50%; background: #fff; position: relative; flex: none;
+    }
+    .pin-dot::after {
+      content: ''; position: absolute; inset: -4px; border-radius: 50%;
+      border: 1.5px solid rgba(255,255,255,0.65); animation: pulse 2s ease-out infinite;
+    }
+    @keyframes pulse { 0% { transform: scale(0.7); opacity: 1; } 100% { transform: scale(1.9); opacity: 0; } }
+    .pin-price { opacity: 0.72; font-weight: 400; }
+
+    /* Vitrine Glass Product Panel */
+    .panel {
+      position: fixed; right: clamp(14px, 3.5vw, 44px); top: 50%; z-index: 18;
+      width: min(350px, calc(100% - 28px)); transform: translate(28px, -50%); opacity: 0; pointer-events: none;
+      transition: opacity 0.35s, transform 0.42s cubic-bezier(0.2, 0.8, 0.2, 1);
+      padding: 20px 20px 18px; border-radius: 18px; color: #111;
+      background: rgba(255, 255, 255, 0.88); -webkit-backdrop-filter: blur(22px) saturate(1.4); backdrop-filter: blur(22px) saturate(1.4);
+      box-shadow: 0 1px 0 rgba(255,255,255,0.85) inset, 0 24px 60px rgba(0,0,0,0.32);
+    }
+    .panel.is-open { opacity: 1; transform: translate(0, -50%); pointer-events: auto; }
+    .panel-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+    .panel-cat { font-size: 11px; text-transform: uppercase; letter-spacing: 0.1em; color: rgba(17,17,17,0.5); }
+    .icon-btn {
+      width: 30px; height: 30px; border: 0; border-radius: 50%; background: rgba(17,17,17,0.08);
+      display: grid; place-items: center; cursor: pointer; color: #111;
+    }
+    .panel h2 { margin: 0; font-size: 19px; font-weight: 600; line-height: 1.2; }
+    .panel-price { margin: 6px 0 2px; font-size: 15px; font-weight: 600; }
+    .panel-sub { margin: 0 0 14px; font-size: 12px; color: rgba(17,17,17,0.58); }
+    .sizes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 14px; }
+    .sizes button {
+      height: 36px; border: 1px solid rgba(17,17,17,0.16); border-radius: 9px; background: rgba(255,255,255,0.75);
+      font: 500 12.5px 'Inter', sans-serif; cursor: pointer; color: #111;
+    }
+    .sizes button.is-on { background: #111; color: #fff; border-color: #111; }
+    .btn-add {
+      width: 100%; height: 44px; border: 0; border-radius: 999px; background: #111; color: #fff;
+      font: 600 13.5px 'Inter', sans-serif; cursor: pointer; transition: background 0.25s;
+    }
+    .btn-add.is-done { background: #2f9e4f; }
+    .panel-edit-row { display: flex; gap: 8px; margin-top: 10px; }
+    .panel-edit-row button {
+      flex: 1; height: 34px; border: 1px solid rgba(17,17,17,0.15); border-radius: 9px;
+      background: rgba(255,255,255,0.65); font: 500 12px 'Inter', sans-serif; cursor: pointer; color: #111;
+    }
+    .panel-edit-row button.danger { color: #b91c1c; border-color: rgba(185,28,28,0.25); }
+
+    /* Add/Edit Hotspot Modal */
+    .editor-pop {
+      position: fixed; left: 14px; top: 62px; z-index: 22; width: min(320px, calc(100% - 28px));
+      padding: 16px; border-radius: 16px; color: #111;
+      background: rgba(252, 250, 246, 0.96); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px);
+      box-shadow: 0 20px 54px rgba(0,0,0,0.35); display: grid; gap: 10px;
+    }
+    .editor-pop[hidden] { display: none; }
+    .editor-pop h4 { margin: 0; font-size: 13.5px; font-weight: 600; display: flex; justify-content: space-between; align-items: center; }
+    .editor-pop label { display: grid; gap: 4px; font-size: 11.5px; font-weight: 500; color: rgba(17,17,17,0.7); }
+    .editor-pop input {
+      height: 35px; padding: 0 10px; border: 1px solid rgba(17,17,17,0.16); border-radius: 9px;
+      background: #fff; font: 500 13px 'Inter', sans-serif; color: #111;
+    }
+    .editor-pop .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .editor-pop .small-note { font-size: 11px; color: rgba(17,17,17,0.58); line-height: 1.4; margin: 0; }
+
+    /* Cart Drawer */
+    .drawer-bg { position: fixed; inset: 0; z-index: 30; background: rgba(10,10,10,0.48); opacity: 0; pointer-events: none; transition: opacity 0.25s; }
+    .drawer-bg.is-open { opacity: 1; pointer-events: auto; }
+    .drawer {
+      position: fixed; top: 12px; right: 12px; bottom: 12px; z-index: 31;
+      width: min(350px, calc(100% - 24px)); border-radius: 18px; color: #111;
+      background: rgba(252, 251, 249, 0.97); box-shadow: 0 24px 64px rgba(0,0,0,0.35);
+      transform: translateX(calc(100% + 24px)); transition: transform 0.32s cubic-bezier(0.2, 0.8, 0.2, 1);
+      display: flex; flex-direction: column; overflow: hidden;
+    }
+    .drawer.is-open { transform: none; }
+    .drawer-head { display: flex; justify-content: space-between; align-items: center; padding: 16px 18px; border-bottom: 1px solid rgba(17,17,17,0.08); }
+    .drawer-head h3 { margin: 0; font-size: 15px; font-weight: 600; }
+    .drawer-body { flex: 1; overflow-y: auto; padding: 14px 18px; display: flex; flex-direction: column; gap: 12px; }
+    .drawer-empty { margin: auto; text-align: center; font-size: 13px; color: rgba(17,17,17,0.5); }
+    .cart-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding-bottom: 10px; border-bottom: 1px solid rgba(17,17,17,0.06); }
+    .cart-row b { display: block; font-size: 13px; }
+    .cart-row small { font-size: 11.5px; color: rgba(17,17,17,0.55); }
+    .drawer-foot { padding: 14px 18px; border-top: 1px solid rgba(17,17,17,0.08); display: grid; gap: 10px; }
+    .drawer-total { display: flex; justify-content: space-between; font-size: 14px; font-weight: 600; }
+
+    /* Drop overlay & Toast */
+    .drop-veil {
+      position: fixed; inset: 0; z-index: 40; display: grid; place-items: center;
+      background: rgba(14, 14, 14, 0.78); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+      opacity: 0; pointer-events: none; transition: opacity 0.2s; font: 600 16px 'Inter', sans-serif; color: #fff;
+    }
+    .drop-veil.is-on { opacity: 1; }
+    .drop-veil span { padding: 18px 28px; border-radius: 16px; border: 2px dashed rgba(255,255,255,0.6); }
+
+    .toast {
+      position: fixed; left: 50%; top: 64px; transform: translateX(-50%); z-index: 45;
+      padding: 9px 16px; border-radius: 999px; background: rgba(255,255,255,0.95); color: #111;
+      font-size: 12.5px; font-weight: 500; box-shadow: 0 10px 28px rgba(0,0,0,0.28);
+      opacity: 0; pointer-events: none; transition: opacity 0.25s; white-space: nowrap;
+    }
+    .toast.is-on { opacity: 1; }
+  </style>
+</head>
+<body>
+
+  <!-- 3D Viewport & Projected Hotspots -->
+  <div id="viewport"></div>
+  <div id="hotspots-layer"></div>
+
+  <!-- Welcome / Drop .splat Screen -->
+  <div class="welcome" id="welcome">
+    <div class="welcome-card">
+      <div class="welcome-logo">VITRINE 3D</div>
+      <div class="welcome-sub">Real Store Gaussian Splatting Engine</div>
+      <h1>Drop your <code>.splat</code> file here</h1>
+      <p>Load your real scanned store (<code>.splat</code>, <code>.ply</code>, or <code>.ksplat</code>) directly in your browser. Walk smoothly with WASD + Mouse, place interactive product hotspots, and test the live Shopify cart.</p>
+      <label class="btn-primary">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+        <span>Choose .splat / .ply File</span>
+        <input type="file" id="splat-input" accept=".splat,.ply,.ksplat" hidden>
+      </label>
+      <div class="welcome-formats">100% Local in Browser · Zero Upload Wait · Works Offline</div>
+    </div>
+  </div>
+
+  <!-- Loader -->
+  <div class="loader" id="loader">
+    <div class="loader-box">
+      <div class="spinner"></div>
+      <div class="loader-text" id="loader-text">Loading 3D Splat Store…</div>
+    </div>
+  </div>
+
+  <!-- Top Controls -->
+  <div class="topbar">
+    <div class="bar-group">
+      <label class="pill" title="Load another .splat or .ply store">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+        <span>Load .splat</span>
+        <input type="file" id="splat-input-top" accept=".splat,.ply,.ksplat" hidden>
+      </label>
+      <button type="button" class="pill" id="btn-place" title="Click anywhere in the 3D store to attach a product hotspot">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        <span>Add Product Pin</span>
+      </button>
+      <button type="button" class="pill" id="btn-export" title="Export your hotspots JSON for Shopify">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        <span>Export JSON</span>
+      </button>
+    </div>
+
+    <div class="bar-group">
+      <button type="button" class="pill" id="cart-btn">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
+        <span>Cart</span>
+        <span class="badge" id="cart-count">0</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Brand Masthead -->
+  <div class="mast">
+    <b id="mast-title">VITRINE 3D</b>
+    <span>REAL SPLAT WALKTHROUGH</span>
+  </div>
+
+  <!-- Hotspot Placement / Edit Popover -->
+  <div class="editor-pop" id="editor-pop" hidden>
+    <h4>
+      <span id="ed-heading">New Product Hotspot</span>
+      <button type="button" class="icon-btn" id="ed-close">×</button>
+    </h4>
+    <p class="small-note" id="ed-note">Click anywhere on a garment or shelf in the 3D room to place this pin, then save.</p>
+    <label>Product Name <input type="text" id="ed-title" value="London Flagship Jacket"></label>
+    <div class="row2">
+      <label>Price ($) <input type="number" id="ed-price" value="185"></label>
+      <label>Category <input type="text" id="ed-cat" value="Outerwear"></label>
+    </div>
+    <label>Subtitle / Fabric <input type="text" id="ed-sub" value="Heavyweight cotton twill"></label>
+    <label>Depth Distance (<span id="ed-dist-val">2.0</span>m)
+      <input type="range" id="ed-dist" min="0.6" max="6.0" step="0.1" value="2.0">
+    </label>
+    <button type="button" class="btn-add" id="ed-save">Save Hotspot</button>
+  </div>
+
+  <!-- Vitrine Glass Product Panel -->
+  <aside class="panel" id="panel">
+    <div class="panel-top">
+      <span class="panel-cat" id="p-cat">Outerwear</span>
+      <button type="button" class="icon-btn" id="p-close" aria-label="Close">×</button>
+    </div>
+    <h2 id="p-title">Product Title</h2>
+    <p class="panel-price" id="p-price">$185.00</p>
+    <p class="panel-sub" id="p-sub">Heavyweight cotton twill</p>
+    <div class="sizes" id="p-sizes">
+      <button type="button" data-sz="S">S</button>
+      <button type="button" data-sz="M" class="is-on">M</button>
+      <button type="button" data-sz="L">L</button>
+      <button type="button" data-sz="XL">XL</button>
+    </div>
+    <button type="button" class="btn-add" id="p-add">Add to Cart</button>
+    <div class="panel-edit-row">
+      <button type="button" id="p-edit">Edit Pin</button>
+      <button type="button" class="danger" id="p-del">Delete Pin</button>
+    </div>
+  </aside>
+
+  <!-- Bottom Orientation & Camera Helper Bar (Crucial for .splat files!) -->
+  <div class="hint" id="hint">WASD / Arrows to walk · Q/E up/down · Drag to look 360° · Scroll to move forward</div>
+  <nav class="bottom-bar" aria-label="Scene orientation controls">
+    <button type="button" id="btn-walk" title="Play or pause the guided walk along the original camera path">&#9654; Walk</button>
+    <button type="button" id="btn-flip" title="Fix upside-down Polycam/Luma scans">Flip Upside-Down</button>
+    <button type="button" id="btn-rot90" title="Rotate scene 90° around X axis">Rotate 90°</button>
+    <button type="button" id="btn-reset" title="Return to starting viewpoint">Reset View</button>
+    <button type="button" id="btn-speed" title="Toggle walk speed">Speed: Normal</button>
+  </nav>
+
+  <!-- Cart Drawer -->
+  <div class="drawer-bg" id="drawer-bg"></div>
+  <aside class="drawer" id="drawer">
+    <div class="drawer-head">
+      <h3>Your Cart</h3>
+      <button type="button" class="icon-btn" id="drawer-close">×</button>
+    </div>
+    <div class="drawer-body" id="drawer-body">
+      <p class="drawer-empty">Your cart is empty. Click any hotspot pin in the 3D store to shop.</p>
+    </div>
+    <div class="drawer-foot">
+      <div class="drawer-total"><span>Subtotal</span><span id="drawer-sub">$0.00</span></div>
+      <button type="button" class="btn-add" id="drawer-checkout">Shopify Checkout Preview</button>
+    </div>
+  </aside>
+
+  <div class="drop-veil" id="drop-veil"><span>Drop your .splat or .ply file to open your 3D Store</span></div>
+  <div class="toast" id="toast"></div>
+
+  <script>window.PARTS = ['1-store20web.bin'];</script>
+  <script type="module">
+    import * as THREE from 'three';
+    import * as GaussianSplats3D from '@mkkellogg/gaussian-splats-3d';
+
+    const viewport = document.getElementById('viewport');
+    const welcome = document.getElementById('welcome');
+    const loader = document.getElementById('loader');
+    const loaderText = document.getElementById('loader-text');
+    const hotspotsLayer = document.getElementById('hotspots-layer');
+    const toastEl = document.getElementById('toast');
+
+    const toast = (msg) => {
+      toastEl.textContent = msg;
+      toastEl.classList.add('is-on');
+      clearTimeout(toastEl._t);
+      toastEl._t = setTimeout(() => toastEl.classList.remove('is-on'), 3200);
+    };
+
+    /* ─── Camera & Smooth Walkthrough State ─── */
+    const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.05, 150);
+    const camState = {
+      pos: new THREE.Vector3(0, 0.2, 2.6),
+      posTo: new THREE.Vector3(0, 0.2, 2.6),
+      yaw: 0, yawTo: 0,
+      pitch: 0, pitchTo: 0,
+      speed: 2.2,
+      flipUpsideDown: false,
+      rotXStep: 0
+    };
+    const keys = { w: false, s: false, a: false, d: false, q: false, e: false };
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+    const damp = (k, dt) => 1 - Math.exp(-k * dt);
+
+    let viewer = null;
+    let sceneLoaded = false;
+    let currentObjectUrl = null;
+
+    /* ─── Hotspots & Cart State ─── */
+    let hotspots = [];
+    let selectedHotspotId = null;
+    let selectedSize = 'M';
+    let placingMode = false;
+    let draftPos = null;
+    let draftRay = null;
+    let editingId = null;
+    const cart = [];
+
+    /* ─── Load a Local .splat / .ply / .ksplat File ─── */
+    async function loadSplatFile(file) {
+      if (!file) return;
+      const ext = file.name.split('.').pop().toLowerCase();
+      let format = GaussianSplats3D.SceneFormat.Splat;
+      if (ext === 'ply') format = GaussianSplats3D.SceneFormat.Ply;
+      else if (ext === 'ksplat') format = GaussianSplats3D.SceneFormat.KSplat;
+      else if (ext !== 'splat') {
+        toast('Please choose a .splat, .ply, or .ksplat file.');
+        return;
+      }
+
+      loaderText.textContent = `Loading ${file.name}…`;
+      loader.classList.add('is-on');
+
+      try {
+        if (viewer) {
+          try { await viewer.dispose(); } catch (_) {}
+          viewer = null;
+          viewport.innerHTML = '';
+        }
+        if (currentObjectUrl) URL.revokeObjectURL(currentObjectUrl);
+        currentObjectUrl = URL.createObjectURL(file);
+
+        // Initialize GaussianSplats3D without requiring SharedArrayBuffer (works in any browser/iframe!)
+        viewer = new GaussianSplats3D.Viewer({
+          rootElement: viewport,
+          camera: camera,
+          selfDrivenMode: false,
+          useBuiltInControls: false,
+          sharedMemoryForWorkers: false,
+          gpuAcceleratedSort: false,
+          antialiased: false,
+          dynamicScene: true
+        });
+
+        await viewer.addSplatScene(currentObjectUrl, {
+          format,
+          splatAlphaRemovalThreshold: 1,
+          showLoadingUI: false,
+          progressiveLoad: true
+        });
+
+        sceneLoaded = true;
+        camState.flipUpsideDown = true;
+        camState.rotXStep = 0;
+        applySceneOrientation();
+        resetCamera();
+
+        welcome.classList.add('is-hidden');
+        document.getElementById('mast-title').textContent = file.name.replace(/\.[^.]+$/, '').slice(0, 22).toUpperCase();
+        toast('Store loaded! Tip: If upside-down, click "Flip Upside-Down" below.');
+      } catch (err) {
+        console.error(err);
+        toast('Could not load splat file: ' + (err.message || 'Invalid format'));
+      } finally {
+        loader.classList.remove('is-on');
+      }
+    }
+
+    function applySceneOrientation() {
+      if (!viewer || !viewer.splatMesh) return;
+      const rx = (camState.flipUpsideDown ? Math.PI : 0) + camState.rotXStep * (Math.PI / 2);
+      viewer.splatMesh.rotation.set(rx, 0, 0);
+      viewer.splatMesh.updateMatrixWorld(true);
+    }
+
+    function resetCamera() {
+      const q = new URLSearchParams(location.search);
+      const num = (k, d) => q.has(k) ? parseFloat(q.get(k)) : d;
+      camState.pos.set(num('px', 0), num('py', 0), num('pz', 0));
+      camState.posTo.copy(camState.pos);
+      camState.yaw = camState.yawTo = num('yaw', 0);
+      camState.pitch = camState.pitchTo = num('pitch', 0);
+    }
+
+
+    /* ─── Guided walk along the original (COLMAP) camera path ─── */
+    const walk = { data: null, playing: false, t: 0, rate: 10, offYaw: 0, offPitch: 0,
+                   yaw: [], pitch: [], baseFov: 58 };
+    const walkBtn = document.getElementById('btn-walk');
+    const setWalkBtn = () => { walkBtn.innerHTML = walk.playing ? '&#10074;&#10074; Pause' : '&#9654; Walk'; };
+    function walkPause() { if (walk.playing) { walk.playing = false; setWalkBtn(); } }
+    function walkPlay() {
+      if (!walk.data) return;
+      walk.playing = true; setWalkBtn();
+      camera.fov = walk.data.fovy_deg; camera.updateProjectionMatrix();
+    }
+    fetch('14-poses20.json').then(r => r.json()).then(d => {
+      walk.data = d;
+      let prev = 0;
+      for (let i = 0; i < d.n; i++) {
+        const f = d.fwd[i];
+        let y = Math.atan2(f[0], -f[2]);
+        while (y - prev > Math.PI) y -= 2 * Math.PI;
+        while (y - prev < -Math.PI) y += 2 * Math.PI;
+        prev = y; walk.yaw.push(y); walk.pitch.push(Math.asin(Math.max(-1, Math.min(1, f[1]))));
+      }
+      const q = new URLSearchParams(location.search);
+      if (q.has('t')) walk.t = clamp(parseFloat(q.get('t')), 0, 1) * (d.n - 1);
+      const tryStart = () => {
+        if (!sceneLoaded) return setTimeout(tryStart, 300);
+        if (q.get('walk') === '0') { walk.playing = false; setWalkBtn(); return; }
+        walkPlay();
+        if (q.get('pause') === '1') setTimeout(walkPause, 400);
+      };
+      tryStart();
+    }).catch(() => {});
+    walkBtn.addEventListener('click', () => { walk.playing ? walkPause() : walkPlay(); });
+    function walkApply(dt) {
+      const d = walk.data, n = d.n;
+      if (walk.playing) { walk.t += dt * walk.rate; if (walk.t >= n - 1) walk.t = 0; }
+      const i = Math.min(n - 2, Math.floor(walk.t)), f = walk.t - i;
+      const L = (a, b) => a + (b - a) * f;
+      const p0 = d.pos[i], p1 = d.pos[i + 1], u0 = d.up[i], u1 = d.up[i + 1];
+      const pathYaw = L(walk.yaw[i], walk.yaw[i + 1]), pathPitch = L(walk.pitch[i], walk.pitch[i + 1]);
+      if (drag) {
+        walk.offYaw = camState.yawTo - pathYaw;
+        walk.offPitch = camState.pitchTo - pathPitch;
+      }
+      camState.pos.set(L(p0[0], p1[0]), L(p0[1], p1[1]), L(p0[2], p1[2]));
+      camState.posTo.copy(camState.pos);
+      camState.yawTo = camState.yaw = pathYaw + walk.offYaw;
+      camState.pitchTo = camState.pitch = clamp(pathPitch + walk.offPitch, -1.4, 1.4);
+      camera.up.set(L(u0[0], u1[0]), L(u0[1], u1[1]), L(u0[2], u1[2])).normalize();
+    }
+
+    /* ─── Smooth Animation & Hotspot Projection Loop ─── */
+    let lastTime = performance.now();
+    const projVec = new THREE.Vector3();
+
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+
+      if (sceneLoaded && viewer) {
+        const moveZ = (keys.w ? 1 : 0) - (keys.s ? 1 : 0);
+        const moveX = (keys.d ? 1 : 0) - (keys.a ? 1 : 0);
+        const moveY = (keys.e ? 1 : 0) - (keys.q ? 1 : 0);
+
+        if ((moveZ || moveX || moveY) && walk.playing) { walkPause(); camera.up.set(0, 1, 0); camera.fov = walk.baseFov; camera.updateProjectionMatrix(); }
+        if (moveZ || moveX || moveY) {
+          const step = camState.speed * dt;
+          const fx = Math.sin(camState.yaw), fz = -Math.cos(camState.yaw);
+          const rx = Math.cos(camState.yaw), rz = Math.sin(camState.yaw);
+          camState.posTo.x += (fx * moveZ + rx * moveX) * step;
+          camState.posTo.z += (fz * moveZ + rz * moveX) * step;
+          camState.posTo.y += moveY * step;
+        }
+
+        const k = damp(8.5, dt);
+        camState.pos.lerp(camState.posTo, k);
+        camState.yaw += (camState.yawTo - camState.yaw) * k;
+        camState.pitch += (camState.pitchTo - camState.pitch) * k;
+        if (walk.data && walk.playing) walkApply(dt);
+
+        camera.position.copy(camState.pos);
+        const lookX = camState.pos.x + Math.sin(camState.yaw) * Math.cos(camState.pitch);
+        const lookY = camState.pos.y + Math.sin(camState.pitch);
+        const lookZ = camState.pos.z - Math.cos(camState.yaw) * Math.cos(camState.pitch);
+        camera.lookAt(lookX, lookY, lookZ);
+        camera.updateMatrixWorld();
+
+        viewer.update();
+        viewer.render();
+        updateHotspotPins();
+      }
+    }
+    requestAnimationFrame(animate);
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+    });
+
+    /* ─── Pointer Navigation (Drag 360°, Scroll Dolly, Click to Place Pin) ─── */
+    let drag = null;
+    viewport.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || !sceneLoaded) return;
+      drag = { x: e.clientX, y: e.clientY, moved: 0, yaw0: camState.yawTo, pitch0: camState.pitchTo };
+      viewport.classList.add('is-drag');
+    });
+
+    window.addEventListener('pointermove', (e) => {
+      if (!drag) return;
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      drag.moved = Math.max(drag.moved, Math.hypot(dx, dy));
+      camState.yawTo = drag.yaw0 - (dx / window.innerWidth) * 3.0;
+      camState.pitchTo = clamp(drag.pitch0 - (dy / window.innerHeight) * 1.8, -1.35, 1.35);
+    });
+
+    window.addEventListener('pointerup', (e) => {
+      if (!drag) return;
+      const wasClick = drag.moved < 6;
+      drag = null;
+      viewport.classList.remove('is-drag');
+
+      if (wasClick && placingMode && e.target.closest('#viewport')) {
+        const ndc = new THREE.Vector2(
+          (e.clientX / window.innerWidth) * 2 - 1,
+          -(e.clientY / window.innerHeight) * 2 + 1
+        );
+        const raycaster = new THREE.Raycaster();
+        raycaster.setFromCamera(ndc, camera);
+        draftRay = { origin: raycaster.ray.origin.clone(), dir: raycaster.ray.direction.clone() };
+        const dist = Number(document.getElementById('ed-dist').value) || 2.0;
+        draftPos = draftRay.origin.clone().addScaledVector(draftRay.dir, dist);
+        document.getElementById('ed-note').textContent = 'Pin positioned! Adjust the Depth slider if needed, then click Save Hotspot.';
+        toast('Pin position set — adjust depth or click Save.');
+      }
+    });
+
+    viewport.addEventListener('wheel', (e) => {
+      if (!sceneLoaded) return;
+      e.preventDefault();
+      if (walk.playing) { walkPause(); camera.up.set(0, 1, 0); camera.fov = walk.baseFov; camera.updateProjectionMatrix(); }
+      const delta = -Math.sign(e.deltaY) * 0.45 * (camState.speed / 2.2);
+      const fx = Math.sin(camState.yaw) * Math.cos(camState.pitch);
+      const fy = Math.sin(camState.pitch);
+      const fz = -Math.cos(camState.yaw) * Math.cos(camState.pitch);
+      camState.posTo.x += fx * delta;
+      camState.posTo.y += fy * delta;
+      camState.posTo.z += fz * delta;
+    }, { passive: false });
+
+    const setKey = (e, down) => {
+      if (e.target.matches('input, textarea')) return;
+      const k = e.key.toLowerCase();
+      if (k === 'w' || k === 'arrowup') keys.w = down;
+      if (k === 's' || k === 'arrowdown') keys.s = down;
+      if (k === 'a' || k === 'arrowleft') keys.a = down;
+      if (k === 'd' || k === 'arrowright') keys.d = down;
+      if (k === 'q') keys.q = down;
+      if (k === 'e') keys.e = down;
+      if (k === 'escape' && down) { closePanel(); setPlacingMode(false); }
+    };
+    window.addEventListener('keydown', (e) => setKey(e, true));
+    window.addEventListener('keyup', (e) => setKey(e, false));
+
+    /* ─── Hotspots Rendering & Interaction ─── */
+    function renderHotspotDOM() {
+      hotspotsLayer.innerHTML = '';
+      hotspots.forEach((h) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'pin';
+        btn.dataset.id = h.id;
+        btn.innerHTML = `<span class="pin-dot"></span><span>${h.title}</span><span class="pin-price">$${h.price}</span>`;
+        btn.addEventListener('click', (e) => { e.stopPropagation(); openHotspot(h.id); });
+        hotspotsLayer.appendChild(btn);
+      });
+    }
+
+    function updateHotspotPins() {
+      const w = window.innerWidth, h = window.innerHeight;
+      for (const el of hotspotsLayer.children) {
+        const hs = hotspots.find((x) => x.id === el.dataset.id);
+        if (!hs) continue;
+        projVec.set(hs.pos[0], hs.pos[1], hs.pos[2]).project(camera);
+        if (projVec.z > 1) {
+          el.style.display = 'none';
+        } else {
+          el.style.display = 'flex';
+          el.style.left = `${((projVec.x + 1) / 2) * w}px`;
+          el.style.top = `${((1 - projVec.y) / 2) * h}px`;
+        }
+      }
+    }
+
+    function openHotspot(id) {
+      const hs = hotspots.find((x) => x.id === id);
+      if (!hs) return;
+      selectedHotspotId = id;
+      // Smoothly glide camera to the saved viewpoint for this product
+      if (hs.cam) {
+        camState.posTo.set(hs.cam.pos[0], hs.cam.pos[1], hs.cam.pos[2]);
+        camState.yawTo = hs.cam.yaw;
+        camState.pitchTo = hs.cam.pitch;
+      }
+      document.getElementById('p-cat').textContent = hs.cat || 'Product';
+      document.getElementById('p-title').textContent = hs.title;
+      document.getElementById('p-price').textContent = `$${Number(hs.price).toFixed(2)}`;
+      document.getElementById('p-sub').textContent = hs.sub || '';
+      const addBtn = document.getElementById('p-add');
+      addBtn.classList.remove('is-done');
+      addBtn.textContent = 'Add to Cart';
+      document.getElementById('panel').classList.add('is-open');
+    }
+
+    function closePanel() {
+      selectedHotspotId = null;
+      document.getElementById('panel').classList.remove('is-open');
+    }
+
+    /* ─── Add / Edit Hotspot Studio Logic ─── */
+    const editorPop = document.getElementById('editor-pop');
+    const btnPlace = document.getElementById('btn-place');
+
+    function setPlacingMode(on, editItem = null) {
+      placingMode = on;
+      editingId = editItem ? editItem.id : null;
+      btnPlace.classList.toggle('is-accent', on);
+      viewport.classList.toggle('is-place', on);
+      editorPop.hidden = !on;
+      if (on) {
+        closePanel();
+        document.getElementById('ed-heading').textContent = editItem ? 'Edit Product Hotspot' : 'New Product Hotspot';
+        document.getElementById('ed-title').value = editItem ? editItem.title : 'London Flagship Jacket';
+        document.getElementById('ed-price').value = editItem ? editItem.price : 185;
+        document.getElementById('ed-cat').value = editItem ? editItem.cat : 'Outerwear';
+        document.getElementById('ed-sub').value = editItem ? editItem.sub : 'Heavyweight cotton twill';
+        draftPos = editItem ? new THREE.Vector3(...editItem.pos) : null;
+        draftRay = null;
+        document.getElementById('ed-note').textContent = editItem
+          ? 'Update details or click anywhere in the room to reposition this pin.'
+          : 'Click anywhere on a garment or shelf in the 3D room to place this pin, then save.';
+      }
+    }
+
+    btnPlace.addEventListener('click', () => {
+      if (!sceneLoaded) { toast('Load a .splat file first!'); return; }
+      setPlacingMode(!placingMode);
+    });
+    document.getElementById('ed-close').addEventListener('click', () => setPlacingMode(false));
+
+    document.getElementById('ed-dist').addEventListener('input', (e) => {
+      const dist = Number(e.target.value);
+      document.getElementById('ed-dist-val').textContent = dist.toFixed(1);
+      if (draftRay) draftPos = draftRay.origin.clone().addScaledVector(draftRay.dir, dist);
+    });
+
+    document.getElementById('ed-save').addEventListener('click', () => {
+      if (!draftPos) {
+        // Fallback: place 2m straight ahead of camera if user didn't click
+        const dir = new THREE.Vector3();
+        camera.getWorldDirection(dir);
+        draftPos = camera.position.clone().addScaledVector(dir, Number(document.getElementById('ed-dist').value) || 2.0);
+      }
+      const data = {
+        id: editingId || 'hs_' + Date.now(),
+        title: document.getElementById('ed-title').value.trim() || 'Untitled Product',
+        price: Number(document.getElementById('ed-price').value) || 95,
+        cat: document.getElementById('ed-cat').value.trim() || 'Apparel',
+        sub: document.getElementById('ed-sub').value.trim() || '',
+        pos: [Number(draftPos.x.toFixed(3)), Number(draftPos.y.toFixed(3)), Number(draftPos.z.toFixed(3))],
+        cam: {
+          pos: [Number(camState.pos.x.toFixed(3)), Number(camState.pos.y.toFixed(3)), Number(camState.pos.z.toFixed(3))],
+          yaw: Number(camState.yaw.toFixed(3)),
+          pitch: Number(camState.pitch.toFixed(3))
+        }
+      };
+      if (editingId) {
+        const idx = hotspots.findIndex((x) => x.id === editingId);
+        if (idx >= 0) hotspots[idx] = data;
+      } else {
+        hotspots.push(data);
+      }
+      renderHotspotDOM();
+      setPlacingMode(false);
+      toast(`Saved hotspot: ${data.title}`);
+    });
+
+    document.getElementById('p-close').addEventListener('click', closePanel);
+    document.getElementById('p-edit').addEventListener('click', () => {
+      const hs = hotspots.find((x) => x.id === selectedHotspotId);
+      if (hs) setPlacingMode(true, hs);
+    });
+    document.getElementById('p-del').addEventListener('click', () => {
+      hotspots = hotspots.filter((x) => x.id !== selectedHotspotId);
+      renderHotspotDOM();
+      closePanel();
+      toast('Hotspot removed.');
+    });
+
+    /* ─── Sizes & Mock Shopify Cart ─── */
+    document.querySelectorAll('#p-sizes button').forEach((b) => {
+      b.addEventListener('click', () => {
+        selectedSize = b.dataset.sz;
+        document.querySelectorAll('#p-sizes button').forEach((x) => x.classList.toggle('is-on', x === b));
+      });
+    });
+
+    document.getElementById('p-add').addEventListener('click', () => {
+      const hs = hotspots.find((x) => x.id === selectedHotspotId);
+      if (!hs) return;
+      const existing = cart.find((x) => x.id === hs.id && x.size === selectedSize);
+      if (existing) existing.qty += 1;
+      else cart.push({ id: hs.id, title: hs.title, price: hs.price, size: selectedSize, qty: 1 });
+      updateCartUI();
+      const btn = document.getElementById('p-add');
+      btn.classList.add('is-done');
+      btn.textContent = 'Added to cart ✓';
+      toast(`Added ${hs.title} (${selectedSize}) to cart`);
+    });
+
+    function updateCartUI() {
+      const totalQty = cart.reduce((s, x) => s + x.qty, 0);
+      document.getElementById('cart-count').textContent = totalQty;
+      const body = document.getElementById('drawer-body');
+      const subEl = document.getElementById('drawer-sub');
+      if (!cart.length) {
+        body.innerHTML = '<p class="drawer-empty">Your cart is empty. Click any hotspot pin in the 3D store to shop.</p>';
+        subEl.textContent = '$0.00';
+        return;
+      }
+      body.innerHTML = '';
+      let sum = 0;
+      cart.forEach((it) => {
+        sum += it.price * it.qty;
+        const row = document.createElement('div');
+        row.className = 'cart-row';
+        row.innerHTML = `<div><b>${it.title}</b><small>Size ${it.size} · Qty ${it.qty}</small></div><b>$${(it.price * it.qty).toFixed(2)}</b>`;
+        body.appendChild(row);
+      });
+      subEl.textContent = `$${sum.toFixed(2)}`;
+    }
+
+    const drawer = document.getElementById('drawer'), drawerBg = document.getElementById('drawer-bg');
+    document.getElementById('cart-btn').addEventListener('click', () => { drawer.classList.add('is-open'); drawerBg.classList.add('is-open'); });
+    const closeDrawer = () => { drawer.classList.remove('is-open'); drawerBg.classList.remove('is-open'); };
+    document.getElementById('drawer-close').addEventListener('click', closeDrawer);
+    drawerBg.addEventListener('click', closeDrawer);
+    document.getElementById('drawer-checkout').addEventListener('click', () => { closeDrawer(); toast('Preview mode — in Shopify this connects directly to live Checkout.'); });
+
+    /* ─── Bottom Orientation Bar & Export JSON ─── */
+    document.getElementById('btn-flip').addEventListener('click', () => {
+      camState.flipUpsideDown = !camState.flipUpsideDown;
+      applySceneOrientation();
+      toast(camState.flipUpsideDown ? 'Scene flipped 180°' : 'Original orientation restored');
+    });
+    document.getElementById('btn-rot90').addEventListener('click', () => {
+      camState.rotXStep = (camState.rotXStep + 1) % 4;
+      applySceneOrientation();
+      toast(`Rotated X by ${camState.rotXStep * 90}°`);
+    });
+    document.getElementById('btn-reset').addEventListener('click', () => { walkPause(); camera.up.set(0, 1, 0); camera.fov = walk.baseFov; camera.updateProjectionMatrix(); walk.offYaw = walk.offPitch = 0; walk.t = 0; resetCamera(); toast('Camera reset'); });
+    document.getElementById('btn-speed').addEventListener('click', (e) => {
+      if (camState.speed === 2.2) { camState.speed = 4.8; e.target.textContent = 'Speed: Fast'; }
+      else if (camState.speed === 4.8) { camState.speed = 1.0; e.target.textContent = 'Speed: Slow'; }
+      else { camState.speed = 2.2; e.target.textContent = 'Speed: Normal'; }
+    });
+
+    document.getElementById('btn-export').addEventListener('click', () => {
+      const json = JSON.stringify({ orientation: { flip: camState.flipUpsideDown, rotXStep: camState.rotXStep }, hotspots }, null, 2);
+      const blob = new Blob([json], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'vitrine-splat-hotspots.json';
+      a.click();
+      toast('Exported hotspots JSON!');
+    });
+
+    /* ─── File Inputs & Drag-and-Drop ─── */
+    const onFilePick = (e) => { if (e.target.files[0]) loadSplatFile(e.target.files[0]); e.target.value = ''; };
+    document.getElementById('splat-input').addEventListener('change', onFilePick);
+    document.getElementById('splat-input-top').addEventListener('change', onFilePick);
+
+    const dropVeil = document.getElementById('drop-veil');
+    let dragDepth = 0;
+    window.addEventListener('dragenter', (e) => { e.preventDefault(); dragDepth++; dropVeil.classList.add('is-on'); });
+    window.addEventListener('dragover', (e) => e.preventDefault());
+    window.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; dropVeil.classList.remove('is-on'); } });
+    window.addEventListener('drop', (e) => {
+      e.preventDefault(); dragDepth = 0; dropVeil.classList.remove('is-on');
+      if (e.dataTransfer.files[0]) loadSplatFile(e.dataTransfer.files[0]);
+    });
+
+    /* Auto-load the hosted store splat */
+    (async () => {
+      const src = new URLSearchParams(location.search).get('src') || '10-store20_600k.splat';
+      try {
+        loaderText.textContent = 'Loading 3D store…';
+        loader.classList.add('is-on');
+        const bufs = [];
+        for (const pn of PARTS) {
+          const r = await fetch(pn);
+          if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + pn);
+          bufs.push(await r.arrayBuffer());
+        }
+        const blob = new Blob(bufs);
+        await loadSplatFile(new File([blob], 'adidas-store.splat', { type: 'application/octet-stream' }));
+      } catch (e) {
+        console.error('auto-load failed', e);
+        loader.classList.remove('is-on');
+      }
+    })();
+  </script>
+</body>
+</html>
