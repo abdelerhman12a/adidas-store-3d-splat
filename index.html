@@ -487,7 +487,7 @@
     function resetCamera() {
       const q = new URLSearchParams(location.search);
       const num = (k, d) => q.has(k) ? parseFloat(q.get(k)) : d;
-      camState.pos.set(num('px', 0), num('py', -1), num('pz', 4.5));
+      camState.pos.set(num('px', -1.5), num('py', -0.4), num('pz', 3));
       camState.posTo.copy(camState.pos);
       camState.yaw = camState.yawTo = num('yaw', 0);
       camState.pitch = camState.pitchTo = num('pitch', 0);
@@ -833,7 +833,7 @@
 
     /* Auto-load the hosted store splat */
     (async () => {
-      const src = new URLSearchParams(location.search).get('src') || '7-scene4_iso.splat';
+      const src = new URLSearchParams(location.search).get('src') || '1-store.splat';
       try {
         loaderText.textContent = 'Loading 3D store…';
         loader.classList.add('is-on');
