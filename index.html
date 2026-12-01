@@ -506,7 +506,7 @@
       walk.playing = true; setWalkBtn();
       camera.fov = walk.data.fovy_deg; camera.updateProjectionMatrix();
     }
-    fetch('14-poses20.json').then(r => r.json()).then(d => {
+    fetch('15-posesraw.json').then(r => r.json()).then(d => {
       walk.data = d;
       let prev = 0;
       for (let i = 0; i < d.n; i++) {
