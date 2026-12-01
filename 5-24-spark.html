@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Adidas store - Spark test</title>
+<style>
+html,body{margin:0;height:100%;background:#111;overflow:hidden;font-family:-apple-system,Helvetica,Arial,sans-serif;color:#fff;touch-action:none}
+canvas{display:block}
+#top{position:fixed;top:12px;left:0;right:0;text-align:center;letter-spacing:.2em;font-size:13px;font-weight:700;pointer-events:none}
+#top small{display:block;font-weight:400;letter-spacing:.15em;opacity:.6;font-size:9px;margin-top:3px}
+#bar{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);display:flex;gap:8px}
+#bar button{background:rgba(255,255,255,.9);color:#111;border:0;border-radius:20px;padding:9px 16px;font-size:13px}
+#hint{position:fixed;bottom:64px;left:0;right:0;text-align:center;font-size:11px;opacity:.7;pointer-events:none}
+#load{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#111;font-size:13px;letter-spacing:.1em;transition:opacity .6s}
+#vig{position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity .5s;background:radial-gradient(circle at 50% 40%,rgba(0,0,0,0) 30%,rgba(0,0,0,.65) 100%)}
+#sheet{position:fixed;left:0;right:0;bottom:0;background:rgba(18,18,18,.82);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border-radius:20px 20px 0 0;padding:18px 20px calc(18px + env(safe-area-inset-bottom));transform:translateY(105%);transition:transform .45s cubic-bezier(.2,.8,.2,1);max-width:520px;margin:0 auto}
+#sheet.on{transform:none}
+#sheet h2{margin:0 0 2px;font-size:17px;font-weight:600}
+#sheet .p{font-size:15px;opacity:.9;margin-bottom:2px}#sheet .n{font-size:10px;opacity:.5;margin-bottom:12px}
+.row{display:flex;gap:10px;align-items:center;margin:8px 0;font-size:12px}
+.sw{width:30px;height:30px;border-radius:50%;border:2px solid transparent;box-sizing:border-box}.sw.on{border-color:#fff;outline:1px solid #fff;outline-offset:2px}
+.sz{border:1px solid rgba(255,255,255,.4);border-radius:14px;padding:6px 12px;font-size:12px}.sz.on{background:#fff;color:#111}
+.cta{display:flex;gap:8px;margin-top:12px}.cta button{flex:1;border:0;border-radius:24px;padding:12px;font-size:14px}
+#add{background:#fff;color:#111;font-weight:600}#back{background:rgba(255,255,255,.15);color:#fff}
+</style>
+<script type="importmap">{"imports":{
+"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
+"three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/",
+"@sparkjsdev/spark":"https://sparkjs.dev/releases/spark/2.4.0/spark.module.js"}}</script>
+</head><body>
+<div id="top">ADIDAS-STORE<small>SPARK RENDERER TEST</small></div>
+<div id="vig"></div><div id="hint">Drag to look · WASD to walk · Tap a jacket</div>
+<div id="bar"><button id="walk">Pause</button><button id="reset">Reset</button></div>
+<div id="sheet"><h2 id="pn"></h2><div class="p" id="pp"></div><div class="n">Sample product and price for the demo</div>
+<div class="row">Colour <span id="sws" style="display:flex;gap:10px"></span></div>
+<div class="row">Size <span id="szs" style="display:flex;gap:6px"></span></div>
+<div class="cta"><button id="add">Add to bag</button><button id="back">Back to store</button></div></div>
+<div id="load">LOADING STORE…</div>
+<script type="module">
+import * as THREE from 'three';
+import { SparkRenderer, SplatMesh, SplatEdit, SplatEditSdf, SplatEditSdfType, SplatEditRgbaBlendMode } from '@sparkjsdev/spark';
+const q = new URLSearchParams(location.search);
+const SRC = q.get('src') || '1-store20web.bin';
+const renderer = new THREE.WebGLRenderer({antialias:false, powerPreference:'high-performance'});
+renderer.setPixelRatio(Math.min(devicePixelRatio, +(q.get('dpr')||1.5)));
+renderer.setSize(innerWidth, innerHeight); document.body.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(58, innerWidth/innerHeight, 0.05, 150);
+scene.add(new SparkRenderer({renderer}));
+const mesh = new SplatMesh({url: SRC, fileType:'splat'});
+mesh.quaternion.set(1,0,0,0);   // same upside-down flip the site viewer uses
+scene.add(mesh);
+mesh.initialized.then(()=>{ document.getElementById('load').style.opacity=0; setTimeout(()=>document.getElementById('load').remove(),700); ready=true; })
+  .catch(e=>{ document.getElementById('load').textContent='Load failed: '+e; });
+let ready=false; window.__m=mesh; window.__c=camera; window.__r=renderer;
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const st={pos:new THREE.Vector3(0,.2,2.6),yaw:0,pitch:0,offYaw:0,offPitch:0};
+const walk={d:null,playing:true,t:0,rate:10,yaw:[],pitch:[],offYaw:0,offPitch:0};
+const btn=document.getElementById('walk');
+const setBtn=()=>btn.textContent=walk.playing?'Pause':'Walk';
+fetch('14-poses20.json').then(r=>r.json()).then(d=>{
+  walk.d=d; let prev=0;
+  for(let i=0;i<d.n;i++){const f=d.fwd[i];let y=Math.atan2(f[0],-f[2]);
+    while(y-prev>Math.PI)y-=2*Math.PI;while(y-prev<-Math.PI)y+=2*Math.PI;prev=y;walk.yaw.push(y);walk.pitch.push(Math.asin(clamp(f[1],-1,1)));}
+  camera.fov=d.fovy_deg;camera.updateProjectionMatrix();
+  if(q.has('t'))walk.t=clamp(parseFloat(q.get('t')),0,1)*(d.n-1);
+  if(q.get('walk')==='0'){walk.playing=false;setBtn();}
+});
+btn.onclick=()=>{walk.playing=!walk.playing;focus=null;sheetOff();setBtn();};
+document.getElementById('reset').onclick=()=>{walk.t=0;walk.offYaw=walk.offPitch=0;walk.playing=true;focus=null;sheetOff();setBtn();};
+// ---- products / pop-forward ----
+const PRODUCTS=[
+ {n:'Originals Track Jacket',p:'$90',c:[['Black',0x000000],['Navy',0x1b2f7a],['Green',0x1e7a3c],['Red',0xb3202a]]},
+ {n:'Superstar Zip Hoodie',p:'$75',c:[['Black',0x000000],['Sand',0x8a7a55],['Burgundy',0x7a1f3a]]},
+ {n:'Firebird Track Top',p:'$85',c:[['Black',0x000000],['Royal',0x1f4fd0],['Orange',0xc8541a]]}];
+const edit=new SplatEdit({rgbaBlendMode:SplatEditRgbaBlendMode.ADD_RGBA,softEdge:.06});
+const sdf=new SplatEditSdf({type:SplatEditSdfType.SPHERE,radius:0,color:new THREE.Color(0,0,0),opacity:0,displace:new THREE.Vector3()});
+mesh.add(edit);edit.add(sdf);
+let focus=null,prod=0,tint=0,pop=0,popTo=0,count=0;
+const sheet=document.getElementById('sheet'),vig=document.getElementById('vig');
+function sheetOff(){sheet.classList.remove('on');vig.style.opacity=0;popTo=0;}
+function renderSheet(){
+  const P=PRODUCTS[prod];pn.textContent=P.n;pp.textContent=P.p;
+  sws.innerHTML='';P.c.forEach((c,i)=>{const e=document.createElement('div');e.className='sw'+(i===tint?' on':'');e.title=c[0];
+    e.style.background='#'+c[1].toString(16).padStart(6,'0');e.onclick=()=>{tint=i;renderSheet();};sws.appendChild(e);});
+  szs.innerHTML='';['S','M','L','XL'].forEach((s,i)=>{const e=document.createElement('div');e.className='sz'+(i===1?' on':'');e.textContent=s;
+    e.onclick=()=>{[...szs.children].forEach(x=>x.classList.remove('on'));e.classList.add('on');};szs.appendChild(e);});
+  const col=new THREE.Color(P.c[tint][1]); const k=tint===0?0:.45; sdf.color.setRGB(col.r*k,col.g*k,col.b*k);
+}
+document.getElementById('add').onclick=()=>{count++;document.getElementById('add').textContent='Added ('+count+')';};
+document.getElementById('back').onclick=()=>{focus=null;sheetOff();};
+const ray=new THREE.Raycaster();
+function tapAt(cx,cy){
+  if(!ready)return false;
+  ray.setFromCamera(new THREE.Vector2(cx/innerWidth*2-1,-(cy/innerHeight)*2+1),camera);
+  let hits=[];try{hits=ray.intersectObject(mesh,false);}catch(e){}
+  const w=hits.length?hits[0].point.clone():camera.position.clone().addScaledVector(ray.ray.direction,+(q.get('reach')||2.2));hits=hits.length?hits:[{distance:2.2}]; walk.playing=false;setBtn();
+  const local=mesh.worldToLocal(w.clone()); sdf.position.copy(local); sdf.radius=.32;
+  prod=(prod+1)%PRODUCTS.length; tint=0; renderSheet();
+  const dir=w.clone().sub(camera.position).normalize();
+  focus={pos:w.clone().addScaledVector(dir,-1.1),look:w.clone(),dirW:dir.clone().negate()};
+  focus.dirLocal=dir.clone().negate().transformDirection(mesh.matrixWorld.clone().invert());
+  popTo=1;sheet.classList.add('on');vig.style.opacity=1;
+  return {hit:[w.x,w.y,w.z],dist:hits[0].distance};
+}
+window.tapAt=tapAt;
+// ---- input ----
+const keys={};addEventListener('keydown',e=>keys[e.key.toLowerCase()]=true);addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+let drag=null;
+renderer.domElement.addEventListener('pointerdown',e=>{drag={x:e.clientX,y:e.clientY,sx:e.clientX,sy:e.clientY,m:false};});
+addEventListener('pointermove',e=>{if(!drag)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+  if(Math.hypot(e.clientX-drag.sx,e.clientY-drag.sy)>6)drag.m=true;
+  if(drag.m&&!focus){walk.offYaw+=dx*.005;walk.offPitch=clamp(walk.offPitch-dy*.005,-1.2,1.2);st.yaw+=dx*.005;st.pitch=clamp(st.pitch-dy*.005,-1.4,1.4);}
+  drag.x=e.clientX;drag.y=e.clientY;});
+addEventListener('pointerup',e=>{if(drag&&!drag.m&&!focus)tapAt(e.clientX,e.clientY);drag=null;});
+addEventListener('resize',()=>{renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();});
+// ---- loop ----
+let last=performance.now();const tmp=new THREE.Vector3();
+renderer.setAnimationLoop(now=>{
+  const dt=Math.min(.05,(now-last)/1000);last=now;
+  if(ready&&walk.d){
+    const d=walk.d,n=d.n;
+    if(focus){
+      camera.position.lerp(focus.pos,1-Math.exp(-4*dt));camera.up.set(0,1,0);
+      camera.lookAt(focus.look);
+    }else{
+      const mz=(keys.w||keys.arrowup?1:0)-(keys.s||keys.arrowdown?1:0),mx=(keys.d?1:0)-(keys.a?1:0);
+      if((mz||mx)&&walk.playing){walk.playing=false;setBtn();st.pos.copy(camera.position);st.yaw=walk.yaw[Math.floor(walk.t)]+walk.offYaw;st.pitch=walk.pitch[Math.floor(walk.t)]+walk.offPitch;camera.up.set(0,1,0);}
+      if(walk.playing){
+        walk.t+=dt*walk.rate;if(walk.t>=n-1)walk.t=0;
+        const i=Math.min(n-2,Math.floor(walk.t)),f=walk.t-i,L=(a,b)=>a+(b-a)*f;
+        st.pos.set(L(d.pos[i][0],d.pos[i+1][0]),L(d.pos[i][1],d.pos[i+1][1]),L(d.pos[i][2],d.pos[i+1][2]));
+        st.yaw=L(walk.yaw[i],walk.yaw[i+1])+walk.offYaw;st.pitch=clamp(L(walk.pitch[i],walk.pitch[i+1])+walk.offPitch,-1.4,1.4);
+        camera.up.set(L(d.up[i][0],d.up[i+1][0]),L(d.up[i][1],d.up[i+1][1]),L(d.up[i][2],d.up[i+1][2])).normalize();
+      }else{
+        const s=2.2*dt,fx=Math.sin(st.yaw),fz=-Math.cos(st.yaw);
+        st.pos.x+=(fx*mz+Math.cos(st.yaw)*mx)*s;st.pos.z+=(fz*mz+Math.sin(st.yaw)*mx)*s;
+      }
+      camera.position.copy(st.pos);
+      camera.lookAt(st.pos.x+Math.sin(st.yaw)*Math.cos(st.pitch),st.pos.y+Math.sin(st.pitch),st.pos.z-Math.cos(st.yaw)*Math.cos(st.pitch));
+    }
+    pop+=(popTo-pop)*(1-Math.exp(-5*dt));
+    if(focus)sdf.displace.copy(focus.dirLocal).multiplyScalar(.35*pop);
+    else sdf.displace.multiplyScalar(0);
+    if(!focus&&pop<.02)sdf.radius=0;
+  }
+  renderer.render(scene,camera);
+});
+</script></body></html>
