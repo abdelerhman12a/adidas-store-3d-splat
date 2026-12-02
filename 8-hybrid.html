@@ -3,17 +3,17 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Adidas store - Blender + section splats hybrid</title>
 <style>
-html,body{margin:0;height:100%;background:#111;overflow:hidden;font-family:-apple-system,Helvetica,Arial,sans-serif;color:#fff;touch-action:none}
+html,body{margin:0;height:100%;background:#77736d;overflow:hidden;font-family:-apple-system,Helvetica,Arial,sans-serif;color:#fff;touch-action:none}
 canvas{display:block}
-#top{position:fixed;top:12px;left:0;right:0;text-align:center;letter-spacing:.2em;font-size:13px;font-weight:700;pointer-events:none}
-#top small{display:block;font-weight:400;letter-spacing:.12em;opacity:.6;font-size:9px;margin-top:3px}
+#top{position:fixed;top:12px;left:0;right:0;text-align:center;letter-spacing:.2em;font-size:13px;font-weight:700;pointer-events:none;text-shadow:0 1px 3px rgba(0,0,0,.35)}
+#top small{display:block;font-weight:400;letter-spacing:.12em;opacity:.75;font-size:9px;margin-top:3px}
 #bar{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);display:flex;gap:8px;flex-wrap:wrap;justify-content:center;max-width:96vw}
 #bar button{background:rgba(255,255,255,.9);color:#111;border:0;border-radius:20px;padding:9px 14px;font-size:12px}
-#bar button.sec{background:rgba(255,255,255,.22);color:#fff}
+#bar button.sec{background:rgba(0,0,0,.35);color:#fff}
 #bar button.sec.on{background:#fff;color:#111}
-#hint{position:fixed;bottom:64px;left:0;right:0;text-align:center;font-size:11px;opacity:.7;pointer-events:none}
+#hint{position:fixed;bottom:64px;left:0;right:0;text-align:center;font-size:11px;opacity:.85;pointer-events:none;text-shadow:0 1px 3px rgba(0,0,0,.4)}
 #load{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#111;font-size:13px;letter-spacing:.1em;transition:opacity .6s;text-align:center;padding:0 20px}
-#tag{position:fixed;top:52px;left:0;right:0;text-align:center;font-size:11px;letter-spacing:.15em;opacity:.75;pointer-events:none}
+#tag{position:fixed;top:52px;left:0;right:0;text-align:center;font-size:11px;letter-spacing:.15em;opacity:.85;pointer-events:none;text-shadow:0 1px 3px rgba(0,0,0,.4)}
 </style>
 <script type="importmap">{"imports":{
 "three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
@@ -43,74 +43,136 @@ const SECTIONS=[
  {name:'3 back wall',            file:'6-hybrid-sec3.splat', pose:80},
  {name:'4 superstar wall',       file:'7-hybrid-sec4.splat', pose:120}];
 
-const renderer=new THREE.WebGLRenderer({antialias:false,powerPreference:'high-performance'});
-renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
-renderer.setSize(innerWidth,innerHeight);document.body.prepend(renderer.domElement);
+// opening pose on the recorded path (verified best entrance frame)
+const START_POSE=14;
+
+const renderer=new THREE.WebGLRenderer({antialias:false,alpha:false,powerPreference:'high-performance'});
+renderer.setPixelRatio(Math.min(window.devicePixelRatio,1.25));
+renderer.setSize(innerWidth,innerHeight);
+renderer.outputColorSpace=THREE.SRGBColorSpace;
+renderer.toneMapping=THREE.NoToneMapping;   // neutral baseline: splats carry baked color
+renderer.setClearColor(0x77736d,1);
+document.body.prepend(renderer.domElement);
+
 const scene=new THREE.Scene();
-scene.background=new THREE.Color(0x141416);
-const camera=new THREE.PerspectiveCamera(55,innerWidth/innerHeight,0.05,150);
-scene.add(new SparkRenderer({renderer}));
-scene.add(new THREE.AmbientLight(0xffffff,1.2));
-const dl=new THREE.DirectionalLight(0xffffff,1.4);dl.position.set(3,6,2);scene.add(dl);
+scene.background=new THREE.Color(0x77736d);
+const camera=new THREE.PerspectiveCamera(58,innerWidth/innerHeight,0.08,150);
+
+const spark=new SparkRenderer({
+ renderer,
+ maxStdDev:Math.sqrt(5),
+ sortRadial:true,
+ premultipliedAlpha:true,
+ minPixelRadius:0,
+ maxPixelRadius:256,
+ minAlpha:0.5/255
+});
+scene.add(spark);
+
+// neutral lighting baseline: affects the GLB only, splats keep baked light
+scene.add(new THREE.HemisphereLight(0xffffff,0x77736b,0.8));
+const key=new THREE.DirectionalLight(0xfff5e8,1.0);key.position.set(-4,8,5);scene.add(key);
+const fill=new THREE.DirectionalLight(0xe5edff,0.3);fill.position.set(5,4,-4);scene.add(fill);
 
 let loaded=0;const TOTAL=SECTIONS.length+2;
 function tick(){loaded++;if(loaded>=TOTAL){const l=document.getElementById('load');l.style.opacity=0;setTimeout(()=>l.remove(),700);}}
 
 // Blender scaffold (already in viewer coordinates, no flip)
 let glb=null;
-new GLTFLoader().load('2-hybrid-layout.glb',g=>{glb=g.scene;scene.add(glb);tick();},
+new GLTFLoader().load('2-hybrid-layout.glb',g=>{
+ glb=g.scene;
+ glb.traverse(o=>{if(!o.isMesh)return;
+  const mats=Array.isArray(o.material)?o.material:[o.material];
+  mats.forEach(m=>console.log('GLB MATERIAL:',{object:o.name,material:m.name,color:m.color&&m.color.getHexString(),roughness:m.roughness,metalness:m.metalness,emissive:m.emissive&&m.emissive.getHexString()}));
+ });
+ scene.add(glb);tick();},
  undefined,e=>{console.warn('glb failed',e);document.getElementById('load').textContent='Scaffold load failed';tick();});
 
 // 4 section splats, composited with the standard flip
 const meshes=[];
 for(const s of SECTIONS){
- const m=new SplatMesh({url:s.file,fileType:'splat'});
- m.quaternion.set(1,0,0,0);   // same upside-down flip the site viewer uses
+ const m=new SplatMesh({url:s.file});
+ m.quaternion.set(1,0,0,0);   // 180-deg X flip, matches the site viewer + scaffold frame
  scene.add(m);meshes.push(m);
- m.initialized.then(tick).catch(e=>{console.warn(s.file,e);tick();});
+ m.initialized.then(()=>{console.log('Loaded:',s.file,'Splats:',m.numSplats);tick();})
+  .catch(e=>{console.warn('Splat failed:',s.file,e);tick();});
 }
 
 // walk path (V frame, matches flipped splats + scaffold)
 let poses=null;
-fetch('14-poses20.json').then(r=>r.json()).then(d=>{poses=d;tick();});
+fetch('14-poses20.json')
+ .then(r=>{if(!r.ok)throw new Error('Pose file HTTP '+r.status);return r.json();})
+ .then(d=>{
+  if(!Number.isInteger(d.n)||d.n<2||!Array.isArray(d.pos)||!Array.isArray(d.fwd)||d.pos.length<d.n||d.fwd.length<d.n)
+   throw new Error('Invalid camera pose data');
+  poses=d;walk.t=START_POSE%poses.n;console.log('Pose count:',poses.n);tick();
+ })
+ .catch(e=>{console.error('Pose loading failed:',e);document.getElementById('load').textContent='CAMERA PATH FAILED TO LOAD';tick();});
 
-const walk={playing:true,t:0,rate:14,offYaw:0,offPitch:0};
+const walk={playing:true,t:START_POSE,rate:14,offYaw:0,offPitch:0,jump:null};
 const btn=document.getElementById('walk');
-btn.onclick=()=>{walk.playing=!walk.playing;btn.textContent=walk.playing?'Pause':'Walk';};
+btn.onclick=()=>{walk.playing=!walk.playing;walk.jump=null;btn.textContent=walk.playing?'Pause':'Walk';};
 document.getElementById('scaf').onclick=e=>{if(!glb)return;glb.visible=!glb.visible;e.target.textContent='Scaffold: '+(glb.visible?'on':'off');};
 const tag=document.getElementById('tag');
 document.querySelectorAll('button.sec').forEach(b=>b.onclick=()=>{
  const s=SECTIONS[+b.dataset.s];
- if(poses){walk.t=s.pose;walk.playing=false;btn.textContent='Walk';}
+ if(poses){
+  // animated transition along the recorded path instead of a teleport
+  const n=poses.n,from=walk.t%n;
+  let delta=((s.pose-from)%n+n)%n;
+  if(delta>n/2)delta-=n;            // shortest way around the loop
+  walk.jump={from,to:from+delta,el:0,dur:0.9};
+  walk.playing=false;btn.textContent='Walk';
+ }
  tag.textContent=s.name.toUpperCase();
  document.querySelectorAll('button.sec').forEach(x=>x.classList.toggle('on',x===b));
- meshes.forEach((m,i)=>{m.visible=true;});
 });
 
-// drag look
+// drag look (with pointer capture so drags never stick)
 let drag=null;
-addEventListener('pointerdown',e=>{drag={x:e.clientX,y:e.clientY,oy:walk.offYaw,op:walk.offPitch};});
+renderer.domElement.addEventListener('pointerdown',e=>{
+ renderer.domElement.setPointerCapture(e.pointerId);
+ drag={x:e.clientX,y:e.clientY,oy:walk.offYaw,op:walk.offPitch};});
 addEventListener('pointermove',e=>{if(!drag)return;
  walk.offYaw=drag.oy-(e.clientX-drag.x)*0.005;
  walk.offPitch=Math.max(-1.2,Math.min(1.2,drag.op-(e.clientY-drag.y)*0.005));});
 addEventListener('pointerup',()=>drag=null);
-addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});
+addEventListener('resize',()=>{
+ camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();
+ renderer.setPixelRatio(Math.min(window.devicePixelRatio,1.25));
+ renderer.setSize(innerWidth,innerHeight);});
+
+// debug hook: set an exact path pose from the console
+window.__pose=t=>{if(poses){walk.playing=false;walk.jump=null;walk.t=((t%poses.n)+poses.n)%poses.n;btn.textContent='Walk';}};
 
 const clock=new THREE.Clock();
-const tmpF=new THREE.Vector3(),tmpP=new THREE.Vector3();
+const tmpF=new THREE.Vector3(),tmpNextF=new THREE.Vector3();
+const tmpP=new THREE.Vector3(),tmpNextP=new THREE.Vector3();
+const forwardAxis=new THREE.Vector3(0,0,-1);
+const baseQ=new THREE.Quaternion(),offsetQ=new THREE.Quaternion();
+const cameraEuler=new THREE.Euler(0,0,0,'YXZ');
+const smooth=a=>a*a*(3-2*a);
 function frame(){
  requestAnimationFrame(frame);
  const dt=Math.min(clock.getDelta(),0.1);
  if(poses){
-  if(walk.playing)walk.t=(walk.t+dt*walk.rate)%poses.n;
-  const i=Math.floor(walk.t)%poses.n,j=(i+1)%poses.n,a=walk.t-Math.floor(walk.t);
-  tmpP.fromArray(poses.pos[i]).lerp(new THREE.Vector3().fromArray(poses.pos[j]),a);
-  tmpF.fromArray(poses.fwd[i]).lerp(new THREE.Vector3().fromArray(poses.fwd[j]),a).normalize();
-  camera.position.copy(tmpP);
-  // apply drag offsets around the path forward direction
-  const q=new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,0,-1),tmpF);
-  const e=new THREE.Euler(walk.offPitch,walk.offYaw,0,'YXZ');
-  camera.quaternion.copy(q).multiply(new THREE.Quaternion().setFromEuler(e));
+  const n=poses.n;
+  if(walk.jump){
+   const j=walk.jump;j.el+=dt;const a=Math.min(1,j.el/j.dur);
+   walk.t=j.from+(j.to-j.from)*smooth(a);
+   if(a>=1)walk.jump=null;
+  }else if(walk.playing)walk.t=(walk.t+dt*walk.rate)%n;
+  const i=((Math.floor(walk.t)%n)+n)%n,j=(i+1)%n,a=walk.t-Math.floor(walk.t);
+  tmpP.fromArray(poses.pos[i]);tmpNextP.fromArray(poses.pos[j]);
+  camera.position.lerpVectors(tmpP,tmpNextP,a);
+  tmpF.fromArray(poses.fwd[i]).normalize();
+  tmpNextF.fromArray(poses.fwd[j]).normalize();
+  const dot=THREE.MathUtils.clamp(tmpF.dot(tmpNextF),-1,1);
+  if(dot>=-0.98)tmpF.lerp(tmpNextF,a).normalize();  // skip lerp only for near-opposite vectors
+  baseQ.setFromUnitVectors(forwardAxis,tmpF);
+  cameraEuler.set(walk.offPitch,walk.offYaw,0,'YXZ');
+  offsetQ.setFromEuler(cameraEuler);
+  camera.quaternion.copy(baseQ).multiply(offsetQ);
  }
  renderer.render(scene,camera);
 }
