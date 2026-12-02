@@ -79,7 +79,7 @@ function tick(){loaded++;if(loaded>=TOTAL){const l=document.getElementById('load
 
 // Blender scaffold (already in viewer coordinates, no flip)
 let glb=null;
-new GLTFLoader().load('2-hybrid-layout.glb',g=>{
+new GLTFLoader().load('2-2-hybrid-layout.glb',g=>{
  glb=g.scene;
  glb.traverse(o=>{if(!o.isMesh)return;
   const mats=Array.isArray(o.material)?o.material:[o.material];
