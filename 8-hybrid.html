@@ -80,15 +80,15 @@ const spark=new SparkRenderer({
  minPixelRadius:0,
  maxPixelRadius:96,          // stop giant near-camera floaters
  minAlpha:1.5/255,           // drop wispy near-invisible splats (fill rate + noise)
- preBlurAmount:0.1,
- blurAmount:0.6              // AI-video splats are high-frequency noise; soften them
+ preBlurAmount:0,
+ blurAmount:0.4              // AI-video splats are high-frequency noise; soften them
 });
 scene.add(spark);
 
 // lights now only matter for the GLB floor (other GLB parts are unlit, see restyle below)
-scene.add(new THREE.HemisphereLight(0xffffff,0x77736b,2.5));  // r155+ light units: ~x pi
-const key=new THREE.DirectionalLight(0xfff5e8,2.5);key.position.set(-4,8,5);scene.add(key);
-const fill=new THREE.DirectionalLight(0xe5edff,0.9);fill.position.set(5,4,-4);scene.add(fill);
+scene.add(new THREE.HemisphereLight(0xffffff,0x77736b,1.2));  // r155+ light units: ~x pi
+const key=new THREE.DirectionalLight(0xfff5e8,1.2);key.position.set(-4,8,5);scene.add(key);
+const fill=new THREE.DirectionalLight(0xe5edff,0.45);fill.position.set(5,4,-4);scene.add(fill);
 
 let loaded=0;const TOTAL=SECTIONS.length+2;
 function tick(){loaded++;if(loaded>=TOTAL){const l=document.getElementById('load');l.style.opacity=0;setTimeout(()=>l.remove(),700);}}
