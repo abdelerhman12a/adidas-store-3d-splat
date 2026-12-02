@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Adidas store - Blender + section splats hybrid</title>
+<style>
+html,body{margin:0;height:100%;background:#111;overflow:hidden;font-family:-apple-system,Helvetica,Arial,sans-serif;color:#fff;touch-action:none}
+canvas{display:block}
+#top{position:fixed;top:12px;left:0;right:0;text-align:center;letter-spacing:.2em;font-size:13px;font-weight:700;pointer-events:none}
+#top small{display:block;font-weight:400;letter-spacing:.12em;opacity:.6;font-size:9px;margin-top:3px}
+#bar{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);display:flex;gap:8px;flex-wrap:wrap;justify-content:center;max-width:96vw}
+#bar button{background:rgba(255,255,255,.9);color:#111;border:0;border-radius:20px;padding:9px 14px;font-size:12px}
+#bar button.sec{background:rgba(255,255,255,.22);color:#fff}
+#bar button.sec.on{background:#fff;color:#111}
+#hint{position:fixed;bottom:64px;left:0;right:0;text-align:center;font-size:11px;opacity:.7;pointer-events:none}
+#load{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#111;font-size:13px;letter-spacing:.1em;transition:opacity .6s;text-align:center;padding:0 20px}
+#tag{position:fixed;top:52px;left:0;right:0;text-align:center;font-size:11px;letter-spacing:.15em;opacity:.75;pointer-events:none}
+</style>
+<script type="importmap">{"imports":{
+"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
+"three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/",
+"@sparkjsdev/spark":"https://sparkjs.dev/releases/spark/2.4.0/spark.module.js"}}</script>
+</head><body>
+<div id="top">ADIDAS-STORE<small>BLENDER LAYOUT + 4 SECTION SPLATS - HYBRID BUILD</small></div>
+<div id="tag"></div>
+<div id="hint">Drag to look &middot; tap a section to jump</div>
+<div id="bar">
+<button id="walk">Pause</button>
+<button class="sec" data-s="0">1 Entrance</button>
+<button class="sec" data-s="1">2 Shoe wall</button>
+<button class="sec" data-s="2">3 Back wall</button>
+<button class="sec" data-s="3">4 Superstar</button>
+<button id="scaf">Scaffold: on</button>
+</div>
+<div id="load">LOADING HYBRID STORE&hellip;</div>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { SparkRenderer, SplatMesh } from '@sparkjsdev/spark';
+
+const SECTIONS=[
+ {name:'1 entrance + shoe wall', file:'4-hybrid-sec1.splat', pose:0},
+ {name:'2 shoe wall',            file:'5-hybrid-sec2.splat', pose:40},
+ {name:'3 back wall',            file:'6-hybrid-sec3.splat', pose:80},
+ {name:'4 superstar wall',       file:'7-hybrid-sec4.splat', pose:120}];
+
+const renderer=new THREE.WebGLRenderer({antialias:false,powerPreference:'high-performance'});
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
+renderer.setSize(innerWidth,innerHeight);document.body.prepend(renderer.domElement);
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x141416);
+const camera=new THREE.PerspectiveCamera(55,innerWidth/innerHeight,0.05,150);
+scene.add(new SparkRenderer({renderer}));
+scene.add(new THREE.AmbientLight(0xffffff,1.2));
+const dl=new THREE.DirectionalLight(0xffffff,1.4);dl.position.set(3,6,2);scene.add(dl);
+
+let loaded=0;const TOTAL=SECTIONS.length+2;
+function tick(){loaded++;if(loaded>=TOTAL){const l=document.getElementById('load');l.style.opacity=0;setTimeout(()=>l.remove(),700);}}
+
+// Blender scaffold (already in viewer coordinates, no flip)
+let glb=null;
+new GLTFLoader().load('2-hybrid-layout.glb',g=>{glb=g.scene;scene.add(glb);tick();},
+ undefined,e=>{console.warn('glb failed',e);document.getElementById('load').textContent='Scaffold load failed';tick();});
+
+// 4 section splats, composited with the standard flip
+const meshes=[];
+for(const s of SECTIONS){
+ const m=new SplatMesh({url:s.file,fileType:'splat'});
+ m.quaternion.set(1,0,0,0);   // same upside-down flip the site viewer uses
+ scene.add(m);meshes.push(m);
+ m.initialized.then(tick).catch(e=>{console.warn(s.file,e);tick();});
+}
+
+// walk path (V frame, matches flipped splats + scaffold)
+let poses=null;
+fetch('14-poses20.json').then(r=>r.json()).then(d=>{poses=d;tick();});
+
+const walk={playing:true,t:0,rate:14,offYaw:0,offPitch:0};
+const btn=document.getElementById('walk');
+btn.onclick=()=>{walk.playing=!walk.playing;btn.textContent=walk.playing?'Pause':'Walk';};
+document.getElementById('scaf').onclick=e=>{if(!glb)return;glb.visible=!glb.visible;e.target.textContent='Scaffold: '+(glb.visible?'on':'off');};
+const tag=document.getElementById('tag');
+document.querySelectorAll('button.sec').forEach(b=>b.onclick=()=>{
+ const s=SECTIONS[+b.dataset.s];
+ if(poses){walk.t=s.pose;walk.playing=false;btn.textContent='Walk';}
+ tag.textContent=s.name.toUpperCase();
+ document.querySelectorAll('button.sec').forEach(x=>x.classList.toggle('on',x===b));
+ meshes.forEach((m,i)=>{m.visible=true;});
+});
+
+// drag look
+let drag=null;
+addEventListener('pointerdown',e=>{drag={x:e.clientX,y:e.clientY,oy:walk.offYaw,op:walk.offPitch};});
+addEventListener('pointermove',e=>{if(!drag)return;
+ walk.offYaw=drag.oy-(e.clientX-drag.x)*0.005;
+ walk.offPitch=Math.max(-1.2,Math.min(1.2,drag.op-(e.clientY-drag.y)*0.005));});
+addEventListener('pointerup',()=>drag=null);
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});
+
+const clock=new THREE.Clock();
+const tmpF=new THREE.Vector3(),tmpP=new THREE.Vector3();
+function frame(){
+ requestAnimationFrame(frame);
+ const dt=Math.min(clock.getDelta(),0.1);
+ if(poses){
+  if(walk.playing)walk.t=(walk.t+dt*walk.rate)%poses.n;
+  const i=Math.floor(walk.t)%poses.n,j=(i+1)%poses.n,a=walk.t-Math.floor(walk.t);
+  tmpP.fromArray(poses.pos[i]).lerp(new THREE.Vector3().fromArray(poses.pos[j]),a);
+  tmpF.fromArray(poses.fwd[i]).lerp(new THREE.Vector3().fromArray(poses.fwd[j]),a).normalize();
+  camera.position.copy(tmpP);
+  // apply drag offsets around the path forward direction
+  const q=new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,0,-1),tmpF);
+  const e=new THREE.Euler(walk.offPitch,walk.offYaw,0,'YXZ');
+  camera.quaternion.copy(q).multiply(new THREE.Quaternion().setFromEuler(e));
+ }
+ renderer.render(scene,camera);
+}
+frame();
+</script></body></html>
