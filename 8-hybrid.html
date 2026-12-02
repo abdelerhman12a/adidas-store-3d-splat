@@ -197,6 +197,7 @@ window.__pose=t=>{if(poses){walk.playing=false;walk.jump=null;walk.t=((t%poses.n
 
 const clock=new THREE.Clock();
 const tmpF=new THREE.Vector3(),tmpNextF=new THREE.Vector3();
+const tmpP=new THREE.Vector3(),tmpNextP=new THREE.Vector3();
 const cameraEuler=new THREE.Euler(0,0,0,'YXZ');
 const smooth=a=>a*a*(3-2*a);
 let dprScale=1,dprAcc=0,dprFrames=0;
@@ -217,7 +218,7 @@ function frame(){
    if(a>=1)walk.jump=null;
   }else if(walk.playing)walk.t=(walk.t+dt*walk.rate)%n;
   const i=((Math.floor(walk.t)%n)+n)%n,j=(i+1)%n,a=walk.t-Math.floor(walk.t);
-  camera.position.copy(curve.getPoint(((walk.t%n)+n)%n/n));
+  tmpP.fromArray(poses.pos[i]);tmpNextP.fromArray(poses.pos[j]);camera.position.lerpVectors(tmpP,tmpNextP,a);
   tmpF.fromArray(poses.fwd[i]).normalize();
   tmpNextF.fromArray(poses.fwd[j]).normalize();
   const dot=THREE.MathUtils.clamp(tmpF.dot(tmpNextF),-1,1);
