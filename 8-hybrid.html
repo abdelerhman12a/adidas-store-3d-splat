@@ -74,14 +74,14 @@ scene.environmentIntensity=0.6;
 
 const spark=new SparkRenderer({
  renderer,
- maxStdDev:Math.sqrt(8),     // sqrt(5) left a hard ~8%-alpha edge on every splat: visible grain
+ maxStdDev:Math.sqrt(6.5),     // sqrt(5) left a hard ~8%-alpha edge on every splat: visible grain
  sortRadial:true,
  premultipliedAlpha:true,
  minPixelRadius:0,
  maxPixelRadius:96,          // stop giant near-camera floaters
  minAlpha:1.5/255,           // drop wispy near-invisible splats (fill rate + noise)
  preBlurAmount:0,
- blurAmount:0.4              // AI-video splats are high-frequency noise; soften them
+ blurAmount:0.3              // AI-video splats are high-frequency noise; soften them
 });
 scene.add(spark);
 
