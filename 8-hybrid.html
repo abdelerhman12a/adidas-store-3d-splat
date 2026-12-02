@@ -3,23 +3,29 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Adidas store - Blender + section splats hybrid</title>
 <style>
-html,body{margin:0;height:100%;background:#77736d;overflow:hidden;font-family:-apple-system,Helvetica,Arial,sans-serif;color:#fff;touch-action:none}
+html,body{margin:0;height:100%;background:#d9d8d5;overflow:hidden;font-family:-apple-system,Helvetica,Arial,sans-serif;color:#fff;touch-action:none}
 canvas{display:block}
-#top{position:fixed;top:12px;left:0;right:0;text-align:center;letter-spacing:.2em;font-size:13px;font-weight:700;pointer-events:none;text-shadow:0 1px 3px rgba(0,0,0,.35)}
+#fx{position:fixed;inset:0;pointer-events:none;z-index:1;
+ background:
+  radial-gradient(ellipse at 50% 55%,transparent 58%,rgba(0,0,0,.25) 100%),
+  url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2'/><feColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 .9 0'/></filter><rect width='160' height='160' filter='url(%23n)' opacity='.5'/></svg>");
+ background-size:100% 100%,160px 160px;mix-blend-mode:overlay;opacity:.5}
+#top{position:fixed;top:12px;left:0;right:0;text-align:center;letter-spacing:.2em;font-size:13px;font-weight:700;pointer-events:none;text-shadow:0 1px 3px rgba(0,0,0,.35);z-index:2}
 #top small{display:block;font-weight:400;letter-spacing:.12em;opacity:.75;font-size:9px;margin-top:3px}
-#bar{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);display:flex;gap:8px;flex-wrap:wrap;justify-content:center;max-width:96vw}
+#bar{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);display:flex;gap:8px;flex-wrap:wrap;justify-content:center;max-width:96vw;z-index:2}
 #bar button{background:rgba(255,255,255,.9);color:#111;border:0;border-radius:20px;padding:9px 14px;font-size:12px}
 #bar button.sec{background:rgba(0,0,0,.35);color:#fff}
 #bar button.sec.on{background:#fff;color:#111}
-#hint{position:fixed;bottom:64px;left:0;right:0;text-align:center;font-size:11px;opacity:.85;pointer-events:none;text-shadow:0 1px 3px rgba(0,0,0,.4)}
-#load{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#111;font-size:13px;letter-spacing:.1em;transition:opacity .6s;text-align:center;padding:0 20px}
-#tag{position:fixed;top:52px;left:0;right:0;text-align:center;font-size:11px;letter-spacing:.15em;opacity:.85;pointer-events:none;text-shadow:0 1px 3px rgba(0,0,0,.4)}
+#hint{position:fixed;bottom:64px;left:0;right:0;text-align:center;font-size:11px;opacity:.85;pointer-events:none;text-shadow:0 1px 3px rgba(0,0,0,.4);z-index:2}
+#load{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#111;font-size:13px;letter-spacing:.1em;transition:opacity .6s;text-align:center;padding:0 20px;z-index:3}
+#tag{position:fixed;top:52px;left:0;right:0;text-align:center;font-size:11px;letter-spacing:.15em;opacity:.85;pointer-events:none;text-shadow:0 1px 3px rgba(0,0,0,.4);z-index:2}
 </style>
 <script type="importmap">{"imports":{
 "three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
 "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/",
 "@sparkjsdev/spark":"https://sparkjs.dev/releases/spark/2.4.0/spark.module.js"}}</script>
 </head><body>
+<div id="fx"></div>
 <div id="top">ADIDAS-STORE<small>BLENDER LAYOUT + 4 SECTION SPLATS - HYBRID BUILD</small></div>
 <div id="tag"></div>
 <div id="hint">Drag to look &middot; tap a section to jump</div>
@@ -35,6 +41,7 @@ canvas{display:block}
 <script type="module">
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { SparkRenderer, SplatMesh } from '@sparkjsdev/spark';
 
 const SECTIONS=[
@@ -46,46 +53,76 @@ const SECTIONS=[
 // opening pose on the recorded path (verified best entrance frame)
 const START_POSE=30;
 
-const renderer=new THREE.WebGLRenderer({antialias:false,alpha:false,powerPreference:'high-performance'});
-renderer.setPixelRatio(Math.min(window.devicePixelRatio,1.25));
+const renderer=new THREE.WebGLRenderer({antialias:true,alpha:false,powerPreference:'high-performance'});
+const BASE_DPR=Math.min(window.devicePixelRatio,1.25);
+renderer.setPixelRatio(BASE_DPR);
 renderer.setSize(innerWidth,innerHeight);
 renderer.outputColorSpace=THREE.SRGBColorSpace;
-renderer.toneMapping=THREE.NoToneMapping;   // neutral baseline: splats carry baked color
-renderer.setClearColor(0x77736d,1);
+renderer.toneMapping=THREE.NoToneMapping;   // Spark does its own splat color; grading only the GLB would widen the mismatch
 document.body.prepend(renderer.domElement);
 
 const scene=new THREE.Scene();
-scene.background=new THREE.Color(0x77736d);
-const camera=new THREE.PerspectiveCamera(58,innerWidth/innerHeight,0.08,150);
+scene.background=new THREE.Color(0xd9d8d5); // near wall tone: splat holes read as wall, not void
+const camera=new THREE.PerspectiveCamera(58,innerWidth/innerHeight,0.1,60);
+function setFov(){camera.fov=innerWidth<innerHeight?72:58;camera.updateProjectionMatrix();}
+setFov();
+
+// cheap image-based lighting for the GLB floor (one-time cost)
+const pm=new THREE.PMREMGenerator(renderer);
+scene.environment=pm.fromScene(new RoomEnvironment(),0.04).texture;
+scene.environmentIntensity=0.6;
 
 const spark=new SparkRenderer({
  renderer,
- maxStdDev:Math.sqrt(5),
+ maxStdDev:Math.sqrt(8),     // sqrt(5) left a hard ~8%-alpha edge on every splat: visible grain
  sortRadial:true,
  premultipliedAlpha:true,
  minPixelRadius:0,
- maxPixelRadius:256,
- minAlpha:0.5/255
+ maxPixelRadius:96,          // stop giant near-camera floaters
+ minAlpha:1.5/255,           // drop wispy near-invisible splats (fill rate + noise)
+ preBlurAmount:0.1,
+ blurAmount:0.6              // AI-video splats are high-frequency noise; soften them
 });
 scene.add(spark);
 
-// neutral lighting baseline: affects the GLB only, splats keep baked light
-scene.add(new THREE.HemisphereLight(0xffffff,0x77736b,0.8));
-const key=new THREE.DirectionalLight(0xfff5e8,1.0);key.position.set(-4,8,5);scene.add(key);
-const fill=new THREE.DirectionalLight(0xe5edff,0.3);fill.position.set(5,4,-4);scene.add(fill);
+// lights now only matter for the GLB floor (other GLB parts are unlit, see restyle below)
+scene.add(new THREE.HemisphereLight(0xffffff,0x77736b,2.5));  // r155+ light units: ~x pi
+const key=new THREE.DirectionalLight(0xfff5e8,2.5);key.position.set(-4,8,5);scene.add(key);
+const fill=new THREE.DirectionalLight(0xe5edff,0.9);fill.position.set(5,4,-4);scene.add(fill);
 
 let loaded=0;const TOTAL=SECTIONS.length+2;
 function tick(){loaded++;if(loaded>=TOTAL){const l=document.getElementById('load');l.style.opacity=0;setTimeout(()=>l.remove(),700);}}
 
+// GLB restyle: splats carry baked light, so the GLB should look baked too (unlit), with
+// colors sampled from the splat areas next to each surface. Depth ownership per surface:
+// floor/ceiling/walls: GLB wins; shelf bays/product areas: splat wins.
+function restyle(root){
+ const basic=(hex,po)=>{const m=new THREE.MeshBasicMaterial({color:hex});
+  m.polygonOffset=true;m.polygonOffsetFactor=po[0];m.polygonOffsetUnits=po[1];return m;};
+ const WIN=[-2,-4],LOSE=[2,4];
+ root.traverse(o=>{
+  if(!o.isMesh)return;
+  const mats=Array.isArray(o.material)?o.material:[o.material];
+  const out=mats.map(m=>{
+   const n=(m.name||'').toLowerCase();
+   if(/lightstrip/.test(n))return basic(0xfff4e0,WIN);
+   if(/ceil/.test(n))return basic(0x565350,WIN);           // scan shows a dark ceiling
+   if(/floor/.test(n)){const f=new THREE.MeshStandardMaterial({color:0xb4b1ab,roughness:0.28,metalness:0,envMapIntensity:0.7});
+    f.polygonOffset=true;f.polygonOffsetFactor=WIN[0];f.polygonOffsetUnits=WIN[1];return f;}
+   if(/wall/.test(n))return basic(0xe6e5e2,WIN);
+   if(/brand/.test(n))return basic(0x111111,WIN);
+   if(/frame|plinth/.test(n))return basic(0x1a1a1c,LOSE);
+   if(/shelf|bay/.test(n))return basic(0xe6e5e2,LOSE);
+   return m;
+  });
+  o.material=Array.isArray(o.material)?out:out[0];
+ });
+}
+
 // Blender scaffold (already in viewer coordinates, no flip)
 let glb=null;
 new GLTFLoader().load('2-2-hybrid-layout.glb',g=>{
- glb=g.scene;
- glb.traverse(o=>{if(!o.isMesh)return;
-  const mats=Array.isArray(o.material)?o.material:[o.material];
-  mats.forEach(m=>console.log('GLB MATERIAL:',{object:o.name,material:m.name,color:m.color&&m.color.getHexString(),roughness:m.roughness,metalness:m.metalness,emissive:m.emissive&&m.emissive.getHexString()}));
- });
- scene.add(glb);tick();},
+ glb=g.scene;restyle(glb);scene.add(glb);tick();},
  undefined,e=>{console.warn('glb failed',e);document.getElementById('load').textContent='Scaffold load failed';tick();});
 
 // 4 section splats, composited with the standard flip
@@ -98,14 +135,27 @@ for(const s of SECTIONS){
   .catch(e=>{console.warn('Splat failed:',s.file,e);tick();});
 }
 
-// walk path (V frame, matches flipped splats + scaffold)
-let poses=null;
+// walk path (V frame, matches flipped splats + scaffold), smoothed once at load
+let poses=null,curve=null;
+function boxSmooth(arr,R){
+ const n=arr.length,out=[];
+ for(let i=0;i<n;i++){const s=[0,0,0];
+  for(let k=-R;k<=R;k++){const v=arr[(i+k+n)%n];s[0]+=v[0];s[1]+=v[1];s[2]+=v[2];}
+  out.push(s.map(x=>x/(2*R+1)));}
+ return out;
+}
 fetch('14-poses20.json')
  .then(r=>{if(!r.ok)throw new Error('Pose file HTTP '+r.status);return r.json();})
  .then(d=>{
   if(!Number.isInteger(d.n)||d.n<2||!Array.isArray(d.pos)||!Array.isArray(d.fwd)||d.pos.length<d.n||d.fwd.length<d.n)
    throw new Error('Invalid camera pose data');
-  poses=d;walk.t=START_POSE%poses.n;console.log('Pose count:',poses.n);tick();
+  const eyeY=boxSmooth(d.pos,40);                    // slow height drift only
+  d.pos=boxSmooth(d.pos,6).map((p,i)=>[p[0],eyeY[i][1],p[2]]);
+  d.fwd=boxSmooth(d.fwd,8);
+  poses=d;
+  curve=new THREE.CatmullRomCurve3(d.pos.map(p=>new THREE.Vector3(...p)),true,'centripetal');
+  walk.t=START_POSE%poses.n;
+  console.log('Pose count:',poses.n);tick();
  })
  .catch(e=>{console.error('Pose loading failed:',e);document.getElementById('load').textContent='CAMERA PATH FAILED TO LOAD';tick();});
 
@@ -117,10 +167,9 @@ const tag=document.getElementById('tag');
 document.querySelectorAll('button.sec').forEach(b=>b.onclick=()=>{
  const s=SECTIONS[+b.dataset.s];
  if(poses){
-  // animated transition along the recorded path instead of a teleport
   const n=poses.n,from=walk.t%n;
   let delta=((s.pose-from)%n+n)%n;
-  if(delta>n/2)delta-=n;            // shortest way around the loop
+  if(delta>n/2)delta-=n;
   walk.jump={from,to:from+delta,el:0,dur:0.9};
   walk.playing=false;btn.textContent='Walk';
  }
@@ -128,7 +177,7 @@ document.querySelectorAll('button.sec').forEach(b=>b.onclick=()=>{
  document.querySelectorAll('button.sec').forEach(x=>x.classList.toggle('on',x===b));
 });
 
-// drag look (with pointer capture so drags never stick)
+// drag look (pointer capture; offsets ease back to the path after release)
 let drag=null;
 renderer.domElement.addEventListener('pointerdown',e=>{
  renderer.domElement.setPointerCapture(e.pointerId);
@@ -137,9 +186,10 @@ addEventListener('pointermove',e=>{if(!drag)return;
  walk.offYaw=drag.oy-(e.clientX-drag.x)*0.005;
  walk.offPitch=Math.max(-1.2,Math.min(1.2,drag.op-(e.clientY-drag.y)*0.005));});
 addEventListener('pointerup',()=>drag=null);
+addEventListener('pointercancel',()=>drag=null);
 addEventListener('resize',()=>{
- camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();
- renderer.setPixelRatio(Math.min(window.devicePixelRatio,1.25));
+ camera.aspect=innerWidth/innerHeight;setFov();
+ renderer.setPixelRatio(BASE_DPR*dprScale);
  renderer.setSize(innerWidth,innerHeight);});
 
 // debug hook: set an exact path pose from the console
@@ -147,15 +197,19 @@ window.__pose=t=>{if(poses){walk.playing=false;walk.jump=null;walk.t=((t%poses.n
 
 const clock=new THREE.Clock();
 const tmpF=new THREE.Vector3(),tmpNextF=new THREE.Vector3();
-const tmpP=new THREE.Vector3(),tmpNextP=new THREE.Vector3();
-const forwardAxis=new THREE.Vector3(0,0,-1);
-const baseQ=new THREE.Quaternion(),offsetQ=new THREE.Quaternion();
 const cameraEuler=new THREE.Euler(0,0,0,'YXZ');
 const smooth=a=>a*a*(3-2*a);
+let dprScale=1,dprAcc=0,dprFrames=0;
 function frame(){
  requestAnimationFrame(frame);
  const dt=Math.min(clock.getDelta(),0.1);
- if(poses){
+ // adaptive resolution for mid-range phones
+ dprAcc+=dt;dprFrames++;
+ if(dprAcc>1.5){const fps=dprFrames/dprAcc;dprAcc=dprFrames=0;
+  const target=fps<28?Math.max(0.7,dprScale-0.1):fps>55?Math.min(1,dprScale+0.05):dprScale;
+  if(target!==dprScale){dprScale=target;renderer.setPixelRatio(BASE_DPR*dprScale);renderer.setSize(innerWidth,innerHeight);}}
+ if(!drag){const decay=Math.exp(-dt*1.5);walk.offYaw*=decay;walk.offPitch*=decay;}
+ if(poses&&curve){
   const n=poses.n;
   if(walk.jump){
    const j=walk.jump;j.el+=dt;const a=Math.min(1,j.el/j.dur);
@@ -163,16 +217,16 @@ function frame(){
    if(a>=1)walk.jump=null;
   }else if(walk.playing)walk.t=(walk.t+dt*walk.rate)%n;
   const i=((Math.floor(walk.t)%n)+n)%n,j=(i+1)%n,a=walk.t-Math.floor(walk.t);
-  tmpP.fromArray(poses.pos[i]);tmpNextP.fromArray(poses.pos[j]);
-  camera.position.lerpVectors(tmpP,tmpNextP,a);
+  camera.position.copy(curve.getPoint(((walk.t%n)+n)%n/n));
   tmpF.fromArray(poses.fwd[i]).normalize();
   tmpNextF.fromArray(poses.fwd[j]).normalize();
   const dot=THREE.MathUtils.clamp(tmpF.dot(tmpNextF),-1,1);
-  if(dot>=-0.98)tmpF.lerp(tmpNextF,a).normalize();  // skip lerp only for near-opposite vectors
-  baseQ.setFromUnitVectors(forwardAxis,tmpF);
-  cameraEuler.set(walk.offPitch,walk.offYaw,0,'YXZ');
-  offsetQ.setFromEuler(cameraEuler);
-  camera.quaternion.copy(baseQ).multiply(offsetQ);
+  if(dot>=-0.98)tmpF.lerp(tmpNextF,a).normalize();
+  // roll-free yaw/pitch from the smoothed forward vector
+  const yaw=Math.atan2(-tmpF.x,-tmpF.z);
+  const pitch=Math.asin(THREE.MathUtils.clamp(tmpF.y,-1,1))*0.5;
+  cameraEuler.set(pitch+walk.offPitch,yaw+walk.offYaw,0,'YXZ');
+  camera.quaternion.setFromEuler(cameraEuler);
  }
  renderer.render(scene,camera);
 }
